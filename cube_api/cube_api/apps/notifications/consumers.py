@@ -23,6 +23,7 @@
 """
 
 from contextlib import suppress
+from urllib.parse import parse_qs
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
@@ -86,13 +87,15 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
     @database_sync_to_async
     def _get_user_from_query_token(self):
         """从 URL query 参数的 token 中获取用户"""
-        query_string = self.scope.get("query_string", b"").decode()
-        token_value = None
+        query_string = self.scope.get("query_string", b"")
+        # 兼容 bytes 和 tuple 两种格式（不同 ASGI 服务器实现差异）
+        if isinstance(query_string, (list, tuple)):
+            query_string = query_string[0] if query_string else b""
+        if isinstance(query_string, bytes):
+            query_string = query_string.decode("utf-8")
 
-        for param in query_string.split("&"):
-            if param.startswith("token="):
-                token_value = param[6:]
-                break
+        params = parse_qs(query_string)
+        token_value = params.get("token", [None])[0]
 
         if not token_value:
             return None
