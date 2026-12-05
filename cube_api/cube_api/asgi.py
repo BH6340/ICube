@@ -1,10 +1,7 @@
 """
 ASGI config for cube_api project.
 
-It exposes the ASGI callable as a module-level variable named ``application``.
-
-For more information on this file, see
-https://docs.djangoproject.com/en/6.0/howto/deployment/asgi/
+暴露 ASGI 可调用对象，支持 HTTP 和 WebSocket。
 """
 
 import os
@@ -13,4 +10,16 @@ from django.core.asgi import get_asgi_application
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "cube_api.settings.prod")
 
-application = get_asgi_application()
+django_asgi_app = get_asgi_application()
+
+# 在 Django 初始化后导入 channels 相关模块
+from apps.notifications.routing import websocket_urlpatterns
+from channels.auth import AuthMiddlewareStack
+from channels.routing import ProtocolTypeRouter, URLRouter
+
+application = ProtocolTypeRouter(
+    {
+        "http": django_asgi_app,
+        "websocket": AuthMiddlewareStack(URLRouter(websocket_urlpatterns)),
+    }
+)

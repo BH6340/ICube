@@ -105,6 +105,7 @@ INSTALLED_APPS = [
     "apps.shop",  # 商城模块
     "apps.timer",  # 计时器模块
     "apps.notifications",  # 通知模块
+    "channels",  # WebSocket 支持
 ]
 
 # ==================== 中间件配置 ====================
@@ -453,6 +454,29 @@ CELERY_RESULT_SERIALIZER = "json"
 
 # 时区与 Django 保持一致
 CELERY_TIMEZONE = TIME_ZONE
+
+# ==================== Django Channels 配置 ====================
+
+# ASGI 应用入口
+ASGI_APPLICATION = "cube_api.asgi.application"
+
+# Channel Layer 使用 Redis（db 3，与缓存、Celery 隔离）
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [os.getenv("REDIS_URL", "redis://127.0.0.1:6379/3")],
+        },
+    },
+}
+
+# 测试环境使用内存 channel layer，不依赖真实 Redis
+if _IS_TEST:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels.layers.InMemoryChannelLayer",
+        },
+    }
 
 # 禁用 worker 间 mingle（单 worker 场景不需要，且 kombu 5.4.x 在 Redis 7.x 下有 Lua 脚本兼容问题）
 CELERY_WORKER_ENABLE_MINGLE = False

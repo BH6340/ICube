@@ -13,6 +13,28 @@
         proxy_read_timeout 10s;
     }
 
+    # WebSocket 通知推送
+    location /ws/ {
+        proxy_pass http://api:8000;
+
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Port $server_port;
+
+        # WebSocket 升级
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        # WebSocket 长连接超时
+        proxy_connect_timeout 60s;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
     # 保留 /api/ 前缀并转发给 Compose 中的 api 服务
     location /api/ {
         proxy_pass http://api:8000;

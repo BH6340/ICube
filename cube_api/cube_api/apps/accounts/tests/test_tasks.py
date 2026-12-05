@@ -73,7 +73,10 @@ class EmailCodeServiceAsyncTest(TestCase):
     def test_send_code_dispatches_async_task(self):
         """send_code 调用后触发异步任务，验证码已存入 Redis"""
         # eager 模式下任务同步执行，通过 mock send_mail 验证任务确实被触发
-        with patch("apps.accounts.tasks.send_mail") as mock_send:
+        with (
+            patch("apps.accounts.tasks.send_mail") as mock_send,
+            self.settings(EMAIL_SMTP_ENABLED=True),
+        ):
             success, msg = EmailCodeService.send_code("register", "realuser@gmail.com")
             assert success
             assert "已发送" in msg
@@ -85,7 +88,7 @@ class EmailCodeServiceAsyncTest(TestCase):
 
     def test_send_code_redis_stored_before_async(self):
         """调用 send_code 后验证码立即存入 Redis（同步操作）"""
-        with patch("apps.accounts.tasks.send_mail"):
+        with patch("apps.accounts.tasks.send_mail"), self.settings(EMAIL_SMTP_ENABLED=True):
             EmailCodeService.send_code("register", "real2@gmail.com")
             # 通过发送间隔验证——60 秒内不能重发，说明 Redis 里有数据
             success, msg = EmailCodeService.send_code("register", "real2@gmail.com")

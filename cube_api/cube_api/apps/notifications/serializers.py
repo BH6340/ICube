@@ -29,8 +29,8 @@ class NotificationSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_actor_avatar_url(self, obj):
-        if not obj.actor or not obj.actor.profile:
+        if not obj.actor or not obj.actor.image or not obj.actor.image.name:
             return ""
         from utils.image_url import build_image_url
 
-        return build_image_url(obj.actor.profile.avatar)
+        return build_image_url(obj.actor.image)

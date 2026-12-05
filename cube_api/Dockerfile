@@ -21,7 +21,7 @@ RUN pip wheel \
         --no-cache-dir \
         --wheel-dir /wheels \
         --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
-        gunicorn \
+        daphne \
         -r requirements.txt
 
 
@@ -49,7 +49,7 @@ RUN pip install \
         --no-cache-dir \
         --no-index \
         --find-links=/wheels \
-        gunicorn \
+        daphne \
         -r requirements.txt \
     && rm -rf /wheels
 
@@ -61,6 +61,6 @@ RUN mkdir -p /app/logs
 
 EXPOSE 8000
 
-# 先刷新共享静态文件卷，再启动 Gunicorn；生产环境禁用 --reload
-# exec 让 Gunicorn 接管 PID 1，确保容器停止信号能够正确传递
-CMD ["sh", "-c", "python manage.py collectstatic --noinput && exec gunicorn cube_api.wsgi:application --bind 0.0.0.0:8000 --workers 3 --access-logfile - --error-logfile -"]
+# 先刷新共享静态文件卷，再启动 Daphne（ASGI，支持 WebSocket）
+# exec 让 Daphne 接管 PID 1，确保容器停止信号能够正确传递
+CMD ["sh", "-c", "python manage.py collectstatic --noinput && exec daphne -b 0.0.0.0 -p 8000 cube_api.asgi:application"]
