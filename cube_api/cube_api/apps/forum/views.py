@@ -255,6 +255,19 @@ class PostViewSet(viewsets.ModelViewSet):
         """
         post = self.get_object()
         result = PostInteractionService.toggle_like(post.id, request.user)
+
+        # 点赞时异步通知帖子作者
+        if result.get("liked") and post.author_id != request.user.id:
+            from apps.notifications.tasks import send_notification_task
+
+            send_notification_task.delay(
+                recipient_id=post.author_id,
+                type="like_post",
+                actor_id=request.user.id,
+                target_id=post.id,
+                extra={"post_title": post.title[:50]},
+            )
+
         return APIResponse(**result)
 
     @action(detail=True, methods=["POST"], permission_classes=[IsAuthenticated])
@@ -273,6 +286,19 @@ class PostViewSet(viewsets.ModelViewSet):
         """
         post = self.get_object()
         result = PostInteractionService.toggle_collect(post.id, request.user)
+
+        # 收藏时异步通知帖子作者
+        if result.get("collected") and post.author_id != request.user.id:
+            from apps.notifications.tasks import send_notification_task
+
+            send_notification_task.delay(
+                recipient_id=post.author_id,
+                type="collect_post",
+                actor_id=request.user.id,
+                target_id=post.id,
+                extra={"post_title": post.title[:50]},
+            )
+
         return APIResponse(**result)
 
     @action(detail=True, methods=["GET"], permission_classes=[IsAuthenticatedOrReadOnly])
@@ -497,6 +523,21 @@ class CommentViewSet(viewsets.ModelViewSet):
         post.comment_count = post.comments.filter(is_deleted=False, is_hidden=False).count()
         post.save(update_fields=["comment_count"])
 
+        # 异步通知帖子作者（自己评论自己的帖子不通知）
+        if post.author_id != request.user.id:
+            from apps.notifications.tasks import send_notification_task
+
+            send_notification_task.delay(
+                recipient_id=post.author_id,
+                type="comment_post",
+                actor_id=request.user.id,
+                target_id=post.id,
+                extra={
+                    "post_title": post.title[:50],
+                    "comment_preview": serializer.instance.content[:80],
+                },
+            )
+
         return APIResponse(comment=serializer.data, status=status.HTTP_201_CREATED)
 
     def destroy(self, request, *args, **kwargs):
@@ -544,6 +585,19 @@ class CommentViewSet(viewsets.ModelViewSet):
         """
         comment = self.get_object()
         result = PostInteractionService.toggle_comment_reaction(comment.id, request.user, is_like=True)
+
+        # 点赞评论时异步通知评论作者
+        if result.get("data", {}).get("liked") and comment.author_id != request.user.id:
+            from apps.notifications.tasks import send_notification_task
+
+            send_notification_task.delay(
+                recipient_id=comment.author_id,
+                type="like_comment",
+                actor_id=request.user.id,
+                target_id=comment.id,
+                extra={"comment_preview": comment.content[:80]},
+            )
+
         return APIResponse(**result)
 
     @action(detail=True, methods=["POST"])

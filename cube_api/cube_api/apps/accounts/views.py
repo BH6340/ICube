@@ -670,6 +670,15 @@ class ProfileDetailView(viewsets.ReadOnlyModelViewSet):
             ProfileCacheService.update_follow_relation(
                 from_user_id=request.user.id, to_user_id=profile.id, is_follow=True
             )
+            # 3. 异步发送关注通知
+            from apps.notifications.tasks import send_notification_task
+
+            send_notification_task.delay(
+                recipient_id=profile.id,
+                type="follow",
+                actor_id=request.user.id,
+                extra={"follower_username": request.user.username},
+            )
             return APIResponse(msg="关注成功")
         elif request.method == "DELETE":
             # 取消关注动作

@@ -104,6 +104,7 @@ INSTALLED_APPS = [
     "apps.formula",  # 公式库模块
     "apps.shop",  # 商城模块
     "apps.timer",  # 计时器模块
+    "apps.notifications",  # 通知模块
 ]
 
 # ==================== 中间件配置 ====================

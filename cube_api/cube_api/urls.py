@@ -73,6 +73,9 @@ urlpatterns = [
     # 计时器模块
     # 包含计时记录、统计、趋势等接口
     path("api/timer/", include("apps.timer.urls")),
+    # 通知模块
+    # 包含通知列表、未读计数、标记已读等接口
+    path("api/notifications/", include("apps.notifications.urls")),
 ]
 
 # 开发环境媒体文件服务
