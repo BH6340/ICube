@@ -7,12 +7,14 @@
     - 订单创建与状态流转
     - 支付宝支付集成
     - 库存管理与并发控制
+    - 订单超时自动取消（Celery 延迟任务）
 
 设计特点：
     - **事务原子性**：订单创建、库存扣减、购物车删除使用 @transaction.atomic 保证一致性
     - **库存并发控制**：使用 F 表达式避免并发超卖问题
     - **订单状态流转**：pending → paid → shipped → completed / cancelled
     - **幂等性保证**：支付宝回调使用 select_for_update 防止重复处理
+    - **超时自动取消**：下单后 30 分钟未支付自动取消订单并回滚库存
 """
 
 from decimal import Decimal
@@ -307,6 +309,11 @@ class OrderViewSet(viewsets.ModelViewSet):
                 quantity=item_data["quantity"],
                 selected_spec=item_data["selected_spec"],
             )
+
+        # 事务提交后触发超时自动取消任务（30 分钟未支付则取消订单并回滚库存）
+        from .tasks import cancel_expired_order
+
+        transaction.on_commit(lambda: cancel_expired_order.apply_async(args=[order.id], countdown=1800))
 
         return APIResponse(data=OrderSerializer(order).data, msg="下单成功")
 
