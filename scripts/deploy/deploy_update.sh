@@ -530,6 +530,16 @@ else
     info "无后端核心变更，跳过 api rebuild"
 fi
 
+# ============================== 最终 Nginx 刷新 ==============================
+# 所有容器变更完成后统一 reload，确保 Nginx DNS 缓存是最新的
+# 避免容器重建后 Nginx 还连旧 IP 导致 502
+if [ "$CHANGE_BACK" -gt 0 ] || [ "$CHANGE_COMPOSE" -gt 0 ] || [ "$CHANGE_FRONT" -gt 0 ] || [ "$CHANGE_FASTAPI" -gt 0 ] || [ "$FORCE_ALL" = true ] || [ "$API_ONLY" = true ]; then
+    echo ""
+    info "最终刷新 Nginx 上游 DNS 缓存..."
+    reload_nginx
+    sleep 1
+fi
+
 # ============================== [6/6] 健康检查 + 自动回滚 ==============================
 echo ""
 if [ "$SKIP_HEALTHCHECK" = true ]; then
