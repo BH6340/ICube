@@ -109,6 +109,9 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
         try:
             token = AccessToken(token_value)
             user_id = token["user_id"]
-            return User.objects.get(id=user_id)
-        except Exception:
+            user = User.objects.get(id=user_id)
+            logger.info("DEBUG WS 认证成功: user_id={}", user_id)
+            return user
+        except Exception as e:
+            logger.error("DEBUG WS 认证失败: error={}, error_type={}", e, type(e).__name__)
             return None
