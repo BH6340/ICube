@@ -227,10 +227,18 @@ JWT Token 黑名单管理（无状态 JWT + 黑名单注销机制）。
 
 | 方法 | 逻辑 |
 | --- | --- |
-| `send_code(action, email)` | 检查重发间隔 → 判断假邮箱/SMTP开关 → 生成验证码 → 存入 Redis → 真邮箱调 `send_mail` 发送 |
+| `send_code(action, email)` | 检查重发间隔 → 判断假邮箱/SMTP开关 → 生成验证码 → 存入 Redis → 真邮箱**调 Celery 异步任务**发送 |
 | `verify_code(action, email, code)` | 从 Redis 取验证码比对 → 成功后删除验证码 |
 | `_is_test_email(email)` | 测试环境全部 True；开发环境匹配 `EMAIL_TEST_SUFFIXES` |
 | `_get_con()` | 兼容测试环境的 Redis 连接 |
+
+**邮件异步发送**：验证码邮件不再在请求线程中同步发送，而是通过 Celery 任务 `send_verification_email.delay()` 异步投递，避免 SMTP 阻塞 HTTP 响应。
+
+- **任务**：`apps.accounts.tasks.send_verification_email`
+- **重试策略**：失败自动重试 3 次，每次间隔 60 秒（`@shared_task(bind=True, max_retries=3, default_retry_delay=60)`）
+- **触发时机**：`send_code` 方法中，真邮箱且 SMTP 开启时调用 `.delay()` 立即返回
+
+> Celery 任务配置与部署详见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
 
 **SMTP 开关机制**：`EMAIL_SMTP_ENABLED=False` 时，所有邮箱都用 `999999` 固定验证码，不实际发送邮件。适用于服务器 SMTP 端口被封的场景。
 

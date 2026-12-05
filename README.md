@@ -148,6 +148,8 @@ EMAIL_DISPLAY_NAME=ICube魔方平台
 | **跨域** | django-cors-headers |
 | **筛选** | django-filter |
 | **图片处理** | Pillow（压缩/裁剪/WebP 转换） |
+| **异步任务** | Celery + Redis Broker（5 大异步任务 + Beat 定时任务） |
+| **实时推送** | Django Channels + Redis Channel Layer（WebSocket 通知） |
 | **日志** | loguru |
 
 ### 前端 (cube_front)
@@ -319,6 +321,12 @@ cube_api/
 │   │       ├── serializers.py   # 计时记录 + 设备序列化器
 │   │       ├── admin.py         # Badge 标签 + 时间格式化
 │   │       └── urls.py          # records + devices 路由
+│   │   └── notifications/       # 通知系统
+│   │       ├── models.py        # Notification 模型（5 种类型）
+│   │       ├── views.py         # 通知列表、标记已读、未读计数
+│   │       ├── consumers.py     # WebSocket 消费者（实时推送）
+│   │       ├── tasks.py         # 通知推送异步任务
+│   │       └── services.py      # NotificationCacheService（未读计数 Redis 缓存）
 │   ├── utils/                   # 工具类
 │   │   ├── common_response.py   # 统一 API 响应格式
 │   │   ├── common_exception.py  # 统一异常处理
@@ -346,6 +354,27 @@ cube_api/
 └── manage.py
 
 > JSON 批量导入命令：`python manage.py import_formulas_json <file.json> [--force]`（公式）、`python manage.py import_articles <data_dir> [--author-id N] [--force]`（文章），均含图片压缩 + WebP 转换
+```
+
+### FastAPI 微服务目录结构
+
+```
+cube_fastapi/
+├── main.py                       # FastAPI 入口，注册各 app 路由
+├── app/
+│   ├── common/                   # 共享基础设施
+│   │   ├── response.py           # 统一响应格式（与 Django 对齐）
+│   │   ├── exception.py          # 统一异常处理
+│   │   ├── redis.py              # Redis 连接封装
+│   │   ├── jwt_auth.py           # JWT 认证（与 Django 共享密钥）
+│   │   └── middleware.py         # 请求日志、CORS 等中间件
+│   └── scramble/                 # 打乱公式服务
+│       ├── router.py             # 路由：单条 / 批量打乱
+│       ├── service.py            # 生成逻辑 + Redis 缓存池
+│       └── generator.py          # 各阶打乱算法实现
+├── tests/                        # 配套测试
+├── requirements.txt              # FastAPI 服务依赖
+└── Dockerfile                    # Docker 构建
 ```
 
 ### 前端目录结构
@@ -539,6 +568,13 @@ ICube/
 - 精选公式：浏览量最高的公式，点击跳转
 - 教程入口：层先法、CFOP 教程卡片
 - 轮播图系统：后台动态管理，渐变遮罩、悬停暂停、图片加载占位符
+
+### 9. 通知系统
+- 5 种通知类型：评论、点赞、关注、系统、订单
+- WebSocket 实时推送：Django Channels + Redis Channel Layer，新通知即时送达
+- 未读计数：Redis 缓存，铃铛组件实时显示红点
+- 通知管理：列表查看、标记已读、全部已读
+- 前端铃铛组件：NotificationBell 下拉面板，分页加载
 
 ---
 
@@ -909,6 +945,8 @@ bash scripts/deploy/deploy_update.sh --non-interactive --skip-healthcheck --skip
 docker compose ps                    # 查看容器状态
 docker compose logs -f api           # 后端日志
 docker compose logs -f nginx         # 网关日志
+docker compose logs -f celery_worker # Celery Worker 日志
+docker compose logs -f celery_beat   # Celery Beat 日志
 docker compose exec api python manage.py migrate          # 手动迁移
 docker compose exec api python manage.py createsuperuser  # 创建超级用户
 docker compose exec api pytest                            # 运行测试（pytest）
@@ -919,21 +957,25 @@ docker compose exec api pytest                            # 运行测试（pytes
 | 服务 | 镜像 | 说明 |
 |------|------|------|
 | `db` | `mysql:8.0` | MySQL 主数据库，健康检查 + 初始化脚本 |
-| `redis` | `redis:7-alpine` | 缓存、JWT 黑名单、Session |
+| `redis` | `redis:7-alpine` | 缓存、JWT 黑名单、Celery Broker、Channel Layer |
 | `api` | `cube_api/Dockerfile` | Django + Gunicorn |
 | `front` | `cube_front/Dockerfile` | Vue dist + Nginx 静态页面 |
-| `nginx` | `nginx:1.28-alpine` | 公网网关，转发 API/前端/媒体/静态文件 |
+| `nginx` | `nginx:1.28-alpine` | 公网网关，转发 API/前端/媒体/静态文件/WebSocket |
+| `fastapi` | `cube_fastapi/Dockerfile` | FastAPI 微服务（打乱公式生成器） |
+| `celery_worker` | `cube_api/Dockerfile` | Celery Worker（异步任务执行） |
+| `celery_beat` | `cube_api/Dockerfile` | Celery Beat（定时任务调度） |
 
 **请求流转**：
 ```
 /api/*    → Nginx → api:8000
 /admin/*  → Nginx → api:8000（Django Admin 后台）
+/ws/*     → Nginx → api:8000（WebSocket 实时推送）
 /media/*  → Nginx → ./cube_api/media
 /static/* → Nginx → collected_static
 /docs/*   → Nginx → ./docs（Docsify 文档站点）
 /code/*   → Nginx → ./cube_api（后端源码只读，供 Docsify 代码面板 fetch）
 /apk/*    → Nginx → ./downloads（APK 下载目录）
-/*        → Nginx → front:80 → Vue SPA
+/*        → Nginx → front:8 → Vue SPA
 ```
 
 **持久化**：`mysql_data`、`redis_data` 数据卷；`./cube_api/media` 绑定目录；`init_data.sql` 仅首次启动执行；禁止 `docker compose down -v`。

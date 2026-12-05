@@ -642,7 +642,7 @@ ICube 是一个功能完整、技术栈全面的魔方学习交流平台，前�
 - **后端**：Django + DRF + Redis + MySQL，提供稳定可靠的 API 服务。亮点包括双 Token 认证（access 1h + refresh 7d + ROTATE 策略）、Redis ZSet 多端登录管理（默认 2 设备上限）、JWT 双黑名单、Redis 缓存与限流、浏览量 F 表达式原子更新、图片压缩裁剪与 WebP 转换、三层监控体系（Uptime Kuma + MonitoringMiddleware + 监控脚本 + 邮箱告警防抖）
 - **前端**：Vue 3 + Element Plus + Three.js + Pinia，交互体验丰富。亮点包括 3D 魔方可视化 + StepTooltip 步骤提示 + 智能魔方实时同步、GAN Gen4 蓝牙协议（Web端 Web Bluetooth + App端原生 BLE 双端实现 + AES-128-CBC）、陀螺仪朝向跟踪 + 全自动计时（打乱→观察→复原→停表）、错误边界 + 路由加载反馈 + 401 自动清登录态、图片裁剪组件、公式编辑器、响应式导航、6 个完整教程页面
 - **核心功能**：用户系统（双 Token + 多端登录 + 关注 + 收藏）、论坛社区（图片预览 + Markdown 图片全量同步 + 软删除）、公式库（用户上传 + 作者筛选 + 自定义分类 + 逆公式同步 + 浏览量统计 + 公式跳转）、教程系统（层先法/CFOP/两步OLL/PLL/完整OLL/PLL）、3D 魔方可视化（视角重置动画 + 步骤提示）、智能魔方蓝牙连接与全自动计时、商城购物 + 支付宝支付、毫秒级计时器（Ao5/Ao12 + TPS + DNF 标记）
-- **部署与运维**：Docker Compose 8 服务编排（6 核心 + 2 辅助，含 FastAPI 微服务）、DuckDNS + Let's Encrypt DNS-01 HTTPS（8443 端口）、Cloudflare Tunnel 免备案接入、Uptime Kuma 可用性监控、MonitoringMiddleware 全链路日志、监控脚本（磁盘/MySQL/Redis/错误率 + 每日日报 + 邮箱告警）、`[deploy]` Tag 快速部署 + CI/CD 双方案
+- **部署与运维**：Docker Compose 10 服务编排（6 核心 + 2 异步 + 2 辅助，含 FastAPI 微服务、Celery Worker/Beat）、DuckDNS + Let's Encrypt DNS-01 HTTPS（8443 端口）、Cloudflare Tunnel 免备案接入、Uptime Kuma 可用性监控、MonitoringMiddleware 全链路日志、监控脚本（磁盘/MySQL/Redis/错误率 + 每日日报 + 邮箱告警）、`[deploy]` Tag 快速部署 + CI/CD 双方案
 - **开发体验**：本地 Windows `dev-local.ps1` 一键启停，生产 Linux `deploy.sh` 一键部署，测试用 SQLite 内存库 + Mock Redis + 禁用限流 + MD5 哈希，保证 CI 轻量运行
 
 项目结构清晰、代码组织规范，覆盖了从前端交互、后端架构到运维监控的完整链路，既是一个实用的魔方学习平台，也是一份可展示全栈能力的项目样板。教程系统覆盖从入门到进阶的完整学习路径，配合公式库的 3D 动画演示和智能魔方的全自动计时，帮助用户高效学习和掌握魔方技巧。

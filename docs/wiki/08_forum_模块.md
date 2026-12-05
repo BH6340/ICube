@@ -86,8 +86,9 @@
 - `hot` action：支持 days（默认7）、limit（默认20）→ `HotPostService.get_hot_posts`
 - `upload_image` action（[L378-L441](/code/cube_api/cube_api/apps/forum/views.py#L378-L441)）：
   - 校验 content\_type（jpeg/jpg/png/gif/webp）+ 大小 ≤ 5MB
-  - `process_image(max_width=1200, max_height=1200, quality=85, crop_square=, convert_webp=True)`
-  - 创建 `PostImage(post=None)` **延迟关联**
+  - **先存原图**到临时目录，创建 `PostImage(post=None)` **延迟关联**，立即返回 URL
+  - **异步处理**：触发 Celery 任务后台执行压缩、裁剪、WebP 转换，完成后更新 `PostImage.image` 字段
+  - 处理失败不影响主流程，保留原图可用
 
 #### CommentViewSet（[L444-L577](/code/cube_api/cube_api/apps/forum/views.py#L444-L577))
 
@@ -130,6 +131,14 @@
 | `increase_view(post_id)`  | 优先 `cache.incr(key)`；异常降级查库 + `F('view_count')+1` + `save(update_fields=['view_count'])`                                                  |
 | `get_view_count(post_id)` | `cache.get` 命中返回；未命中查库 + `cache.set(key, count, 3600)`                                                                                    |
 | `sync_all_views()`        | ⚠️ **使用 KEYS 命令** `con.keys("*forum:post:*:view")`（阻塞风险，建议改 SCAN）；解析 post\_id 后 `update(view_count=F('view_count')+int(views))`；删除已同步 key |
+
+**浏览量定时同步**：浏览量写入采用"Redis 缓存 + 定时落库"模式，避免每次浏览都写数据库。
+
+- **写入路径**：`increase_view` 仅对 Redis 做 `incr`，不直接写 DB
+- **同步机制**：Celery Beat 每 5 分钟执行 `sync_forum_view_count` 任务，调用 `PostCacheService.sync_all_views()` 将缓存增量批量更新到 `Post.view_count` 字段
+- **一致性保障**：应用重启、帖子详情查询未命中缓存时，从 DB 读取并回填 Redis；同步后删除对应缓存 key，防止重复计数
+
+> Celery Beat 定时任务配置详见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
 
 #### PostInteractionService（[L180-L345](/code/cube_api/cube_api/apps/forum/services.py#L180-L345)）
 
@@ -188,5 +197,16 @@
 | 命令 | 功能 |
 | --- | --- |
 | `import_articles` | 从 JSON 数据包导入文章（含图片压缩 + WebP 转换）；参数：`<data_dir>`（含 articles.json 和 images/）、`--author-id N`（默认 `baihao6340@163.com`）、`--force`（删除同标题旧文后重新导入） |
+
+### 8.11 Celery 异步任务
+
+forum 模块通过 Celery 实现两类异步场景：
+
+| 任务 | 类型 | 触发方式 | 说明 |
+| --- | --- | --- | --- |
+| `process_post_image` | 异步任务 | 图片上传后立即 `.delay()` 触发 | 后台压缩（max_width=1200）、裁剪、WebP 转换，完成后更新 `PostImage.image` 字段 |
+| `sync_forum_view_count` | 定时任务 | Celery Beat 每 5 分钟 | 批量将 Redis 浏览量缓存同步到 `Post.view_count` 字段 |
+
+> 任务定义与调度配置详见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
 
 ***

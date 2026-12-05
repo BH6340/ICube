@@ -264,6 +264,78 @@ CORS_ALLOW_ALL_ORIGINS = True   # 仅开发联调
 
 > ⚠️ `CORS_ALLOW_ALL_ORIGINS=True` 会让 `CORS_ALLOWED_ORIGINS` 白名单失效；`prod.py` 必须显式覆盖为 `False`，否则生产 CORS 白名单不生效。
 
+#### Celery 配置
+
+Celery 异步任务系统配置，Broker 独立使用 Redis db2，与主缓存（db1）、Channel Layer（db3）隔离。
+
+| 配置项 | 值 | 说明 |
+| --- | --- | --- |
+| `broker_url` | `redis://127.0.0.1:6379/2` | Broker 使用 Redis db2 |
+| `result_backend` | `redis://127.0.0.1:6379/2` | 结果存储同 Broker |
+| `task_serializer` | `'json'` | 任务序列化格式 |
+| `result_serializer` | `'json'` | 结果序列化格式 |
+| `accept_content` | `['json']` | 接受的内容类型 |
+| `timezone` | `'Asia/Shanghai'` | 时区与项目一致 |
+| `enable_utc` | `False` | 关闭 UTC，使用本地时间 |
+| `worker_prefetch_multiplier` | `1` | 预取数量，避免长任务阻塞 |
+| `task_acks_late` | `True` | 任务执行完再确认，Worker 崩溃时任务可重入 |
+| `worker_disable_rate_limits` | `True` | 关闭全局限流，提升性能 |
+
+**Beat 定时任务（`beat_schedule`）**：
+
+| 任务 | 调度 | 说明 |
+| --- | --- | --- |
+| `sync_forum_view_count` | `crontab(minute='*/5')` | 每 5 分钟同步论坛浏览量缓存到数据库 |
+| `clean_expired_notifications` | `crontab(hour=3, minute=0)` | 每日凌晨 3 点清理 30 天前的已读通知 |
+
+**测试环境差异**：
+
+- `task_always_eager = True`：任务同步执行，不经过 Broker，便于单元测试
+- `task_eager_propagates = True`：异常直接抛出，方便调试定位
+- Broker 地址指向测试 Redis，避免污染生产队列
+
+**禁用 `mingle`**：Worker 启动时关闭 `worker_enable_remote_control=False` + 启动参数 `--without-mingle`，避免 Worker 间同步状态导致的启动延迟和网络波动问题，单机部署无此需求。
+
+> Celery 完整架构与任务清单见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
+
+#### Django Channels 配置
+
+Django Channels 用于 WebSocket 实时推送（通知系统），Channel Layer 使用 Redis db3。
+
+| 配置项 | 值 | 说明 |
+| --- | --- | --- |
+| `ASGI_APPLICATION` | `'cube_api.asgi.application'` | ASGI 入口，与 WSGI 并列 |
+| `CHANNEL_LAYERS`  | RedisChannelLayer | 生产/开发环境使用 Redis 作为 Channel Layer |
+| Redis db | `3` | 独立 db3，与缓存 db1、Celery db2 隔离 |
+
+`CHANNEL_LAYERS` 配置结构：
+
+```python
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {
+            'hosts': [('127.0.0.1', 6379)],
+            'symmetric_encryption_keys': [SECRET_KEY],
+            'db': 3,
+        },
+    },
+}
+```
+
+**测试环境差异**：测试模式下替换为 `InMemoryChannelLayer`，无需真实 Redis，测试速度更快且隔离性更好。
+
+```python
+if _IS_TEST:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
+```
+
+> WebSocket 与通知系统的完整实现见 [23_通知系统与WebSocket实时推送.md](./23_通知系统与WebSocket实时推送.md)。
+
 ### 5.2 prod.py — 生产配置（[prod.py](/code/cube_api/cube_api/settings/prod.py)）
 
 `from .dev import *` 后覆盖：

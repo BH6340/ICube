@@ -52,6 +52,8 @@ pending（待付款）→ paid（已付款）→ shipped（已发货）→ compl
 - `get_queryset`：过滤当前用户 + status 筛选
 - `retrieve`：支持 order\_no 或 id 双查询
 - **create** **`@transaction.atomic`**（[L240-L307](/code/cube_api/cube_api/apps/shop/views.py#L240-L307)）：F 表达式扣库存/加销量、删购物车、生成订单与明细
+  - 下单成功后投递 Celery **延迟任务**（`countdown=1800`，30 分钟），到期检查订单状态
+  - 若仍为 `pending` 则自动取消订单并回滚库存，事务保证原子性
 - `pay` action：调 `generate_alipay_url`，失败 `code=503`
 - `alipay_notify` action（[L377-L426](/code/cube_api/cube_api/apps/shop/views.py#L377-L426)）：
   - `permission_classes=[AllowAny]`
@@ -90,5 +92,24 @@ pending（待付款）→ paid（已付款）→ shipped（已发货）→ compl
 ### 10.6 management/commands
 
 `init_shop_data`：初始化商品分类（6 个顶级）与 12 个示例商品，`get_or_create` 幂等。
+
+### 10.7 Celery 异步任务
+
+shop 模块通过 Celery 实现订单超时自动取消：
+
+| 任务 | 类型 | 触发方式 | 说明 |
+| --- | --- | --- | --- |
+| `cancel_expired_order` | 延迟任务 | 下单成功后 `apply_async(countdown=1800)` 投递 | 30 分钟后检查订单，若仍为 `pending` 则自动取消并回滚库存 |
+
+**事务保证**：取消操作在 `@transaction.atomic` 中执行，包含两步：
+1. `Order.status = 'cancelled'`（仅 `pending → cancelled` 允许，用 `select_for_update` 加锁防并发）
+2. 遍历明细，`F('stock')+quantity` 回滚库存、`F('sales')-quantity` 回滚销量
+
+**设计考量**：
+- 使用延迟任务而非定时轮询，精度更高（精确到秒）、避免全表扫描
+- `select_for_update` 行级锁防止与支付回调并发竞争
+- 支付成功后无需手动撤销延迟任务，任务执行时校验状态即可（已支付的订单直接跳过）
+
+> 任务定义与部署详见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
 
 ***

@@ -3982,7 +3982,7 @@ preview: {
       └─ /*        → front:80（前端 Nginx → Vue dist）
 ```
 
-**8个服务详解**（6 核心 + 2 辅助）：
+**10个服务详解**（6 核心 + 2 异步 + 2 辅助）：
 
 | 服务 | 镜像 | 端口 | 作用 |
 |------|------|------|------|
@@ -3990,6 +3990,8 @@ preview: {
 | **redis** | `redis:7-alpine` | `6379` | JWT 黑名单、缓存、会话管理、登录限流 |
 | **api** | 后端多阶段构建 | 容器内 `8000` | Django + Gunicorn API |
 | **fastapi** | FastAPI 多阶段构建 | 容器内 `8001` | FastAPI 微服务：打乱公式生成器、后续 AI Agent 等 |
+| **celery_worker** | 后端多阶段构建（同 api） | - | Celery 异步任务 Worker（并发 2），Broker 用 Redis db 2 |
+| **celery_beat** | 后端多阶段构建（同 api） | - | Celery Beat 定时任务调度器 |
 | **front** | 前端多阶段构建 | 容器内 `80` | 前端 Nginx 提供镜像内的 Vue `dist` |
 | **nginx** | `nginx:1.28-alpine` | `80/443/8443` | 统一网关；HTTPS 证书、DuckDNS 域名 |
 | **cloudflared** | `cloudflare/cloudflared` | - | Cloudflare Tunnel：免备案 HTTPS 接入 |
