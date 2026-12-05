@@ -105,4 +105,98 @@
 - `is_active_badge`：启用/禁用状态 Badge
 - 搜索 user__username / mac_address / name
 
+### 12.7 FastAPI 打乱公式服务（`cube_fastapi/`）
+
+打乱公式生成从 Django 迁移到独立的 FastAPI 微服务，核心原因：
+
+- **性能更高**：纯计算 + 异步，无数据库、无 ORM 开销，高并发场景下响应更快
+- **独立扩展**：后续可承载 AI Agent、求解器等计算密集型服务，不影响 Django 主服务
+- **缓存池化**：Redis List 预生成打乱公式池，启动预热 + 后台异步补充，请求几乎零延迟
+
+#### 12.7.1 API 端点
+
+| 端点 | 方法 | 权限 | 功能 |
+| --- | --- | --- | --- |
+| `/api/scramble/generate` | GET | 不限 | 生成单个打乱公式 |
+| `/api/scramble/batch` | GET | 不限 | 批量生成（最多 100 个） |
+
+查询参数：
+- `cube_type`：魔方类型，支持 `2x2` / `3x3` / `4x4` / `5x5`，默认 `3x3`
+- `count`：批量数量（仅 batch 接口），1–100，默认 10
+
+响应格式与 Django 完全一致：`{code, msg, data}`，`code=100` 表示成功。
+
+#### 12.7.2 缓存策略
+
+采用 **Redis List 池 + 预热 + 异步补充 + 降级** 四层策略：
+
+| 层级 | 说明 |
+| --- | --- |
+| **启动预热** | lifespan 启动时按每种魔方类型预生成 50 条塞入 Redis 池（可通过 `FASTAPI_CACHE_BATCH_SIZE` 调整） |
+| **正常读取** | 请求从 Redis List 左侧弹出一条，O(1) 操作 |
+| **异步补充** | 池余量不足 batch_size 时，后台异步生成补充到目标水平 |
+| **降级兜底** | Redis 不可用时，实时生成并返回，不影响使用 |
+
+Redis Key 格式：`scramble:pool:{cube_type}`，使用 List 结构，`LPOP` 取、`RPUSH` 补。
+
+#### 12.7.3 认证与共享基础设施
+
+- **JWT 认证**：与 Django 共享同一套 `SECRET_KEY` 和 Redis 黑名单，认证逻辑完全对齐
+- **Redis**：复用同一 Redis 实例（不同 db 或前缀隔离）
+- **响应格式**：`{code, msg, data}` 与 Django 统一，前端拦截器无需修改
+
+#### 12.7.4 前端集成与降级
+
+计时器页面（`TimerView.vue`）调用 FastAPI `/api/scramble/generate` 获取打乱公式：
+
+- 成功：使用服务端返回的公式
+- 失败（网络错误、服务不可用等）：**自动降级**为本地 JavaScript 生成，不影响计时器核心功能
+
+降级逻辑保证了 FastAPI 服务故障时计时器仍可正常使用。
+
+#### 12.7.5 目录结构
+
+```
+cube_fastapi/
+├── main.py                  # 应用入口，lifespan 启动预热缓存
+├── requirements.txt
+├── Dockerfile
+├── tests/                   # 测试
+└── app/
+    ├── config.py            # 配置（环境变量，前缀 FASTAPI_）
+    ├── common/
+    │   ├── response.py      # 统一响应格式 {code, msg, data}
+    │   ├── auth.py          # JWT 认证（共享 Django 密钥 + 黑名单）
+    │   └── redis_client.py  # Redis 客户端
+    └── scramble/
+        ├── routes.py        # 路由：/generate、/batch
+        ├── generator.py     # 打乱公式生成器（纯计算）
+        └── cache.py         # Redis 缓存池（预热 + 异步补充 + 降级）
+```
+
+### 12.8 前端实现（Web 端）
+
+#### 打乱公式生成
+
+Web 端计时器采用 **FastAPI 服务端优先 + 本地降级** 的双层打乱生成策略：
+
+- **服务端生成（FastAPI）**：优先调用 `/api/scramble/generate` 和 `/api/scramble/batch` 接口，由 FastAPI 打乱服务生成 WCA 风格打乱公式，支持 Redis 缓存，高并发场景下性能优于本地生成
+- **本地降级**：当 FastAPI 服务不可用（网络错误、服务未启动等）时，自动降级为浏览器端本地随机生成，确保计时器核心功能不受影响
+- **批量预加载**：页面加载时调用批量接口（默认 10 条）预加载打乱公式，用户切换下一个时无需等待网络请求，翻到末尾时自动再加载一批
+- **打乱历史导航**：支持上一个/下一个打乱切换，所有生成过的打乱公式存入 `scrambleHistory`，切换魔方类型时清空历史并重新加载
+
+#### 计时器功能优化
+
+- **时间差值显示**：每次完成计时后，显示与上一条有效成绩的差值（快/慢多少秒），手动模式和智能模式均支持
+- **智能模式 TPS 与步数**：复原完成后展示总步数和 TPS（每秒步数），并提供步骤详情悬浮查看
+- **预设打乱同步**：手动模式下通过 API 获取的打乱公式会同步到智能模式的计时器状态机（`presetScramble` / `setScramble`），确保两种模式使用同一套打乱序列
+
+#### 相关文件
+
+| 文件 | 用途 |
+| --- | --- |
+| `src/api/scramble.js` | FastAPI 打乱公式 API 封装（单条/批量） |
+| `src/views/TimerView.vue` | 计时器页面，包含打乱加载、降级策略、历史导航 |
+| `src/utils/cube-timer.js` | 智能魔方计时器状态机，支持外部预设打乱序列 |
+
 ***

@@ -67,7 +67,7 @@
 | **formula**  | 公式库、浏览量统计、3D可视化、用户上传、作者筛选、自定义分类、公式卡片优化   | JSON状态定义、逆公式计算、F表达式原子更新、图片压缩裁剪、权限控制、分类权限过滤 |
 | **shop**     | 商品、购物车、订单、支付宝支付 | 事务、库存扣减、异步回调     |
 | **home**     | 首页菜单、轮播图、精选公式、教程入口   | 基础CRUD、浏览量排序、图片预览、状态管理         |
-| **timer**    | 计时记录、成绩统计、GAN智能魔方蓝牙连接、陀螺仪朝向跟踪 | 毫秒级计时、Web Bluetooth、AES-128-CBC、DCM姿态解算、智能自动计时 |
+| **timer**    | 计时记录、成绩统计、GAN智能魔方蓝牙连接（Web端+App端）、陀螺仪朝向跟踪 | 毫秒级计时、Web Bluetooth、原生BLE、AES-128-CBC、DCM姿态解算、智能自动计时、3D实时同步 |
 
 ---
 
@@ -3982,13 +3982,14 @@ preview: {
       └─ /*        → front:80（前端 Nginx → Vue dist）
 ```
 
-**7个服务详解**（5 核心 + 2 辅助）：
+**8个服务详解**（6 核心 + 2 辅助）：
 
 | 服务 | 镜像 | 端口 | 作用 |
 |------|------|------|------|
 | **db** | `mysql:8.0` | `127.0.0.1:3306` | 主数据库；远程管理通过 SSH 隧道 |
 | **redis** | `redis:7-alpine` | `6379` | JWT 黑名单、缓存、会话管理、登录限流 |
 | **api** | 后端多阶段构建 | 容器内 `8000` | Django + Gunicorn API |
+| **fastapi** | FastAPI 多阶段构建 | 容器内 `8001` | FastAPI 微服务：打乱公式生成器、后续 AI Agent 等 |
 | **front** | 前端多阶段构建 | 容器内 `80` | 前端 Nginx 提供镜像内的 Vue `dist` |
 | **nginx** | `nginx:1.28-alpine` | `80/443/8443` | 统一网关；HTTPS 证书、DuckDNS 域名 |
 | **cloudflared** | `cloudflare/cloudflared` | - | Cloudflare Tunnel：免备案 HTTPS 接入 |
@@ -4343,7 +4344,7 @@ https://icube.example.com/api/  → Django
 27. **单 Token 安全性与体验矛盾** → 已升级为 Access + Refresh 双 Token 架构（ROTATE_REFRESH_TOKENS），access 短（1h）+ refresh 长（7 天），每次刷新返回新双 Token，旧 refresh 立即入黑名单
 28. **无多端登录限制** → 已实现 SessionService（Redis ZSet），默认最多 2 设备同时在线，超限时自动踢掉最久未活跃的设备，对应 jti 入黑名单
 29. **无主动监控** → 已搭建三层监控体系：Uptime Kuma（容器可用性）+ MonitoringMiddleware（API 请求日志）+ 监控脚本集（磁盘/MySQL/Redis/错误率 + 邮箱告警 + 每日日报）
-30. **计时器无智能魔方支持** → 已实现 GAN Gen4 蓝牙协议（Web Bluetooth + AES-128-CBC），支持全自动计时（打乱→观察→复原→停表）、陀螺仪朝向跟踪、3D 实时同步
+30. **计时器无智能魔方支持** → 已实现 GAN Gen4 蓝牙协议，Web端基于 Web Bluetooth + AES-128-CBC，App端基于原生 BLE，支持全自动计时（打乱→观察→复原→停表）、陀螺仪朝向跟踪、3D 实时同步
 
 ---
 
@@ -4518,11 +4519,11 @@ https://icube.example.com/api/  → Django
 
 ### 项目亮点总结
 
-> "这个项目最让我满意的是**双 Token 架构+多端登录管理**、**智能魔方蓝牙协议实现**和**公式库系统**。认证方面实现了 Access + Refresh 双 Token 机制（ROTATE_REFRESH_TOKENS），配合 Redis ZSet 做多端会话管理，默认 2 设备上限，超限时踢掉最久未活跃的设备；智能魔方方面纯前端实现了 GAN Gen4 BLE 协议（Web Bluetooth API + AES-128-CBC 加密），支持全自动计时（打乱→观察→复原→停表）和陀螺仪朝向跟踪；公式库系统支持用户自定义上传公式、按作者筛选、多重筛选、自定义分类创建与管理，并能自动根据分类绑定目标状态，编辑时逆公式同步更新。此外，浏览量统计使用 F 表达式实现原子更新，图片处理有完整的压缩裁剪 WebP 流水线，三层监控体系（Uptime Kuma + MonitoringMiddleware + 监控脚本）保障线上可用性。"
+> "这个项目最让我满意的是**双 Token 架构+多端登录管理**、**智能魔方蓝牙协议实现**和**公式库系统**。认证方面实现了 Access + Refresh 双 Token 机制（ROTATE_REFRESH_TOKENS），配合 Redis ZSet 做多端会话管理，默认 2 设备上限，超限时踢掉最久未活跃的设备；智能魔方面向 Web 端和 App 端分别实现了 GAN Gen4 BLE 协议——Web 端基于 Web Bluetooth API + AES-128-CBC 加密，App 端基于原生 BLE 蓝牙（通用 ble.js + gan-ble.js 协议封装），双端都支持全自动计时（打乱→观察→复原→停表）、陀螺仪朝向跟踪和 3D 实时同步；公式库系统支持用户自定义上传公式、按作者筛选、多重筛选、自定义分类创建与管理，并能自动根据分类绑定目标状态，编辑时逆公式同步更新。此外，浏览量统计使用 F 表达式实现原子更新，图片处理有完整的压缩裁剪 WebP 流水线，三层监控体系（Uptime Kuma + MonitoringMiddleware + 监控脚本）保障线上可用性。"
 
 ### 被问到"技术难点"时的回答模板
 
-> "最大的挑战是**智能魔方蓝牙协议实现**、**并发库存扣减**和**3D魔方旋转算法**。蓝牙协议方面，纯前端用 Web Bluetooth API 对接 GAN Gen4 智能魔方，需要自己实现 AES-128-CBC 加解密（MAC 地址 salt）、解析 MOVE/FACELETS/BATTERY 等多种消息，还要处理陀螺仪四元数转方向余弦矩阵做姿态解算，跟踪魔方空间朝向；库存扣减方面，使用 Django 的 F() 表达式保证原子性，避免了并发下单时的超卖问题；魔方旋转方面，需要解析标准魔方记号，计算旋转轴和参与旋转的方块，使用 Tween.js 实现平滑动画。此外，多端登录用 Redis ZSet 管理会话，三层监控体系（Uptime Kuma + 中间件 + 脚本）保障可用性，这些都是从实际问题出发一步步摸索出来的。"
+> "最大的挑战是**智能魔方蓝牙协议实现**、**并发库存扣减**和**3D魔方旋转算法**。蓝牙协议方面，面向 Web 端和 App 端分别实现了 GAN Gen4 BLE 协议——Web 端用 Web Bluetooth API，App 端用原生 BLE（通用 ble.js 封装扫描/连接/读写 + gan-ble.js 封装协议解析），都需要自己实现 AES-128-CBC 加解密（MAC 地址 salt）、解析 MOVE/FACELETS/BATTERY 等多种消息，还要处理陀螺仪四元数转方向余弦矩阵做姿态解算，跟踪魔方空间朝向，并驱动 Three.js 3D 魔方实时同步转动；库存扣减方面，使用 Django 的 F() 表达式保证原子性，避免了并发下单时的超卖问题；魔方旋转方面，需要解析标准魔方记号，计算旋转轴和参与旋转的方块，使用 Tween.js 实现平滑动画。此外，多端登录用 Redis ZSet 管理会话，三层监控体系（Uptime Kuma + 中间件 + 脚本）保障可用性，这些都是从实际问题出发一步步摸索出来的。"
 
 ### 被问到"生产环境部署"时的回答模板
 
@@ -5054,6 +5055,7 @@ GET /api/posts/?cursor=eyJpZCI6IDEyMzQ1fQ==
 - **教程系统**: 完整学习路径，6个教程页面
 - **并发安全**: F表达式原子更新库存
 - **3D魔方可视化**: Three.js实现公式状态可视化
+- **智能魔方蓝牙**: Web端 Web Bluetooth + App端原生 BLE 双端实现 GAN Gen4 协议，支持全自动计时、陀螺仪朝向跟踪、3D 实时同步
 
 #### Q30: 项目有哪些不足？如何改进？
 **回答要点**:
@@ -6362,6 +6364,12 @@ def create(self, validated_data):
   2. 调用 `JWTCacheService.is_blacklisted(jti)` 检查新 Token 的 `jti`——由于不在黑名单中，返回 `False` 通过。
   3. 调用 `get_user(validated_token)` 获取用户实例（此时会优先命中 Redis 中的 `user_instance_cache_{user_id}` 缓存，实现免查库）。
   4. 最终返回 `(user, validated_token)` 元组，鉴权成功。
+
+
+
+### 十二、面试前补充
+
+
 
 
 

@@ -35,6 +35,16 @@ ICube 是一个面向魔方爱好者的学习交流网站，提供公式学习�
 | **HTTP 请求**  | Axios 1.16               |
 | **富文本编辑** | Quill (@vueup/vue-quill) |
 
+### App 端 (cube_app)
+
+| 技术栈         | 版本/说明                    |
+| -------------- | ---------------------------- |
+| **框架**       | Vue 3 + Capacitor            |
+| **UI 组件**    | Vant                         |
+| **3D 渲染**    | Three.js                     |
+| **蓝牙**       | 原生 BLE（ble.js + gan-ble.js） |
+| **智能魔方**   | GAN Gen4 协议（AES-128-CBC） |
+
 ---
 
 ## 项目结构
@@ -254,15 +264,19 @@ ICube/
 - **步骤悬停**：鼠标悬停在每条记录上显示详细打乱公式和时间
 - **TPS 计算**：实时显示每秒转动步数（turns per second）
 - **DNF 不入库**：DNF 成绩标记但不影响平均成绩计算
-- **GAN 智能魔方蓝牙连接**：基于 Web Bluetooth API，支持 GAN Gen4 系列智能魔方（GAN12/GAN13/GAN14/GAN15 等）
-- **蓝牙协议实现**：纯前端 BLE 协议解析，包含 AES-128-CBC 加解密（MAC 地址 salt）、MOVE/FACELETS/BATTERY/HARDWARE 消息解析、MAC 地址自动获取（watchAdvertisements）
+- **双模式计时**：支持手动模式和智能模式切换
+- **GAN 智能魔方蓝牙连接（Web端）**：基于 Web Bluetooth API，支持 GAN Gen4 系列智能魔方（GAN12/GAN13/GAN14/GAN15 等）
+- **GAN 智能魔方蓝牙连接（App端）**：基于原生 BLE 蓝牙，通用 `ble.js` + `gan-ble.js` 双层封装，支持设备扫描、连接、服务发现、特征值读写
+- **蓝牙协议实现**：纯前端 BLE 协议解析，包含 AES-128-CBC 加解密（MAC 地址 salt）、MOVE/FACELETS/BATTERY/HARDWARE 消息解析、MAC 地址自动获取
 - **智能自动计时**：检测打乱动作 → 进入观察期 → 转动开始计时 → 复原自动停表，全程无需手动操作
 - **两种模式**：practice（15 秒观察倒计时）和 competition（不限时观察）
 - **陀螺仪朝向跟踪**：利用魔方内置陀螺仪 + 方向余弦矩阵跟踪魔方空间朝向，支持「顶面颜色随实际摆放自动识别」
 - **静态朝向模式**：手动设置前面颜色，适配陀螺仪不可用的场景
-- **3D 实时同步**：蓝牙转动数据实时驱动页面上的 3D 魔方，所见即所得
+- **3D 实时同步**：蓝牙转动数据实时驱动 3D 魔方，所见即所得（Web端+App端均支持）
+- **App 端 3D 魔方组件**：独立 `Cube3D.vue` 组件（Three.js），支持手机陀螺仪控制视角
 - **设备管理**：保存已连接设备信息，支持页面刷新后自动重连
 - **电量显示**：实时显示智能魔方电池电量
+- **蓝牙调试页**：App 端独立 BLE 测试页面，方便开发调试
 
 ### 7. 3D 魔方可视化
 - **Three.js 渲染**：基于 Three.js 实现可交互的 3D 魔方
@@ -272,6 +286,7 @@ ICube/
 - **StepTooltip 步骤提示**：魔方上方显示当前/下一步骤，支持单步播放、自动播放、键盘方向键控制
 - **智能魔方页面**：整合 3D 魔方 + 步骤提示 + 公式库，用于复原魔方学习
 - **3D 重置**：重置时自动恢复初始视角（相机位置+目标点Tween动画）
+- **App 端 3D 魔方组件**：独立 `Cube3D.vue` 组件，支持实时跟随智能魔方转动、手机陀螺仪控制视角
 
 ### 8. 首页导航
 - **动态菜单**：菜单数据从数据库读取，支持主导航和个人中心导航
@@ -350,6 +365,8 @@ ICube/
 15. **公式卡片样式优化**：卡片头部展示公式名+难度标签，底部显示"分类名  by 用户名"；公式名、分类名、作者名统一字体样式，提升视觉一致性
 16. **401自动清除登录态**：Axios 响应拦截器检测到 401 状态码且本地存在 Token 时，自动清除用户登录状态并提示"登录已失效，请重新登录"，避免过期 Token 残留导致持续报错
 17. **错误提示防抖**：相同错误消息 3 秒内只弹一次，配合 Element Plus grouping 合并，避免并发请求失败时刷屏
+18. **智能魔方蓝牙（Web端）**：Web Bluetooth API 实现 GAN Gen4 BLE 协议，AES-128-CBC 加解密，全自动计时，陀螺仪朝向跟踪，3D 实时同步
+19. **智能魔方蓝牙（App端）**：原生 BLE 蓝牙实现，通用 `ble.js` + `gan-ble.js` 双层封装，计时器手动/智能双模式，手机陀螺仪控制 3D 视角
 
 ---
 
@@ -623,9 +640,9 @@ MySQL 使用 `127.0.0.1:3306:3306` 回环映射，远程管理通过 SSH 隧道�
 ICube 是一个功能完整、技术栈全面的魔方学习交流平台，前后端 + 运维一体化设计：
 
 - **后端**：Django + DRF + Redis + MySQL，提供稳定可靠的 API 服务。亮点包括双 Token 认证（access 1h + refresh 7d + ROTATE 策略）、Redis ZSet 多端登录管理（默认 2 设备上限）、JWT 双黑名单、Redis 缓存与限流、浏览量 F 表达式原子更新、图片压缩裁剪与 WebP 转换、三层监控体系（Uptime Kuma + MonitoringMiddleware + 监控脚本 + 邮箱告警防抖）
-- **前端**：Vue 3 + Element Plus + Three.js + Pinia，交互体验丰富。亮点包括 3D 魔方可视化 + StepTooltip 步骤提示 + 智能魔方实时同步、GAN Gen4 蓝牙协议（Web Bluetooth + AES-128-CBC）、陀螺仪朝向跟踪 + 全自动计时（打乱→观察→复原→停表）、错误边界 + 路由加载反馈 + 401 自动清登录态、图片裁剪组件、公式编辑器、响应式导航、6 个完整教程页面
+- **前端**：Vue 3 + Element Plus + Three.js + Pinia，交互体验丰富。亮点包括 3D 魔方可视化 + StepTooltip 步骤提示 + 智能魔方实时同步、GAN Gen4 蓝牙协议（Web端 Web Bluetooth + App端原生 BLE 双端实现 + AES-128-CBC）、陀螺仪朝向跟踪 + 全自动计时（打乱→观察→复原→停表）、错误边界 + 路由加载反馈 + 401 自动清登录态、图片裁剪组件、公式编辑器、响应式导航、6 个完整教程页面
 - **核心功能**：用户系统（双 Token + 多端登录 + 关注 + 收藏）、论坛社区（图片预览 + Markdown 图片全量同步 + 软删除）、公式库（用户上传 + 作者筛选 + 自定义分类 + 逆公式同步 + 浏览量统计 + 公式跳转）、教程系统（层先法/CFOP/两步OLL/PLL/完整OLL/PLL）、3D 魔方可视化（视角重置动画 + 步骤提示）、智能魔方蓝牙连接与全自动计时、商城购物 + 支付宝支付、毫秒级计时器（Ao5/Ao12 + TPS + DNF 标记）
-- **部署与运维**：Docker Compose 7 服务编排（5 核心 + 2 辅助）、DuckDNS + Let's Encrypt DNS-01 HTTPS（8443 端口）、Cloudflare Tunnel 免备案接入、Uptime Kuma 可用性监控、MonitoringMiddleware 全链路日志、监控脚本（磁盘/MySQL/Redis/错误率 + 每日日报 + 邮箱告警）、`[deploy]` Tag 快速部署 + CI/CD 双方案
+- **部署与运维**：Docker Compose 8 服务编排（6 核心 + 2 辅助，含 FastAPI 微服务）、DuckDNS + Let's Encrypt DNS-01 HTTPS（8443 端口）、Cloudflare Tunnel 免备案接入、Uptime Kuma 可用性监控、MonitoringMiddleware 全链路日志、监控脚本（磁盘/MySQL/Redis/错误率 + 每日日报 + 邮箱告警）、`[deploy]` Tag 快速部署 + CI/CD 双方案
 - **开发体验**：本地 Windows `dev-local.ps1` 一键启停，生产 Linux `deploy.sh` 一键部署，测试用 SQLite 内存库 + Mock Redis + 禁用限流 + MD5 哈希，保证 CI 轻量运行
 
 项目结构清晰、代码组织规范，覆盖了从前端交互、后端架构到运维监控的完整链路，既是一个实用的魔方学习平台，也是一份可展示全栈能力的项目样板。教程系统覆盖从入门到进阶的完整学习路径，配合公式库的 3D 动画演示和智能魔方的全自动计时，帮助用户高效学习和掌握魔方技巧。
