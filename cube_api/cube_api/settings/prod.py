@@ -158,3 +158,15 @@ EMAIL_TEST_SUFFIXES = []
 
 # SMTP 发送开关：False 时所有邮箱都用 999999 固定验证码（服务器端口被封时使用）
 EMAIL_SMTP_ENABLED = os.getenv("EMAIL_SMTP_ENABLED", "True") == "True"
+
+# ==================== Channels 配置 ====================
+
+# Channel Layer 使用独立的 Redis db（db 3），与缓存、Celery 隔离
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [os.getenv("CHANNELS_REDIS_URL", "redis://redis:6379/3")],
+        },
+    },
+}

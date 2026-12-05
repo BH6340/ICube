@@ -27,7 +27,7 @@
         # WebSocket 升级
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection $connection_upgrade;
 
         # WebSocket 长连接超时
         proxy_connect_timeout 60s;

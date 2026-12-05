@@ -22,6 +22,8 @@
     }
 """
 
+from contextlib import suppress
+
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.contrib.auth import get_user_model
@@ -35,28 +37,35 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
     """通知 WebSocket 消费者"""
 
     async def connect(self):
-        """建立连接，验证用户身份"""
-        self.user = self.scope.get("user")
+        """建立连接，验证用户身份
 
-        # 如果 AuthMiddlewareStack 没拿到用户（没 session），尝试从 query 参数取 token
-        if not self.user or not self.user.is_authenticated:
+        认证方式：从 URL query 参数获取 JWT token
+        """
+        try:
             self.user = await self._get_user_from_query_token()
 
-        if not self.user or not self.user.is_authenticated:
-            await self.close(code=4001)
-            return
+            if not self.user or not self.user.is_authenticated:
+                logger.warning("通知 WebSocket 认证失败: 无效 token")
+                await self.close(code=4001)
+                return
 
-        self.group_name = f"user_{self.user.id}_notifications"
+            self.group_name = f"user_{self.user.id}_notifications"
 
-        await self.channel_layer.group_add(self.group_name, self.channel_name)
-        await self.accept()
-        logger.debug("通知 WebSocket 连接建立: user_id={}", self.user.id)
+            await self.channel_layer.group_add(self.group_name, self.channel_name)
+            await self.accept()
+            logger.info("通知 WebSocket 连接建立: user_id={}", self.user.id)
+        except Exception as exc:
+            logger.error("通知 WebSocket 连接异常: exception={}", exc)
+            await self.close(code=4000)
 
     async def disconnect(self, close_code):
         """断开连接，清理分组"""
+        user_id = getattr(self, "user", None)
+        user_id = user_id.id if user_id and hasattr(user_id, "id") else None
         if hasattr(self, "group_name"):
-            await self.channel_layer.group_discard(self.group_name, self.channel_name)
-            logger.debug("通知 WebSocket 连接断开: user_id={}, code={}", getattr(self.user, "id", None), close_code)
+            with suppress(Exception):
+                await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        logger.info("通知 WebSocket 连接断开: user_id={}, code={}", user_id, close_code)
 
     async def receive_json(self, content, **kwargs):
         """接收客户端消息（目前仅用于心跳保活）"""
