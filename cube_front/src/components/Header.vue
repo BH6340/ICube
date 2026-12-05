@@ -12,6 +12,7 @@
       </div>
       <div class="mobile-title">{{ route.meta.title || 'ICube' }}</div>
       <div class="mobile-right">
+        <NotificationBell v-if="userStore.token" class="mobile-notification" />
         <div class="cart-section" v-if="userStore.token" @click="goToCart">
           <el-badge :value="cartCount" :max="99" :hidden="cartCount <= 0" class="cart-badge">
             <el-icon size="22" color="#409EFF">
@@ -70,6 +71,9 @@
           </el-icon>
         </el-badge>
       </div>
+
+      <!-- 通知铃铛（仅登录用户显示） -->
+      <NotificationBell v-if="userStore.token" />
 
       <!-- 用户认证区域 -->
       <div class="auth-section">
@@ -216,12 +220,15 @@ import {
 } from '@element-plus/icons-vue'
 import defaultAvatar from '@/assets/default_avatar.svg'
 import AppDownloadDialog from '@/components/AppDownloadDialog.vue'
+import NotificationBell from '@/components/NotificationBell.vue'
 import { logoutApi } from '@/api/user.js' // 退出登录 API
 import { getCart } from '@/api/shop.js' // 获取购物车 API
+import { useNotificationStore } from '@/stores/notification' // 通知状态管理
 
 // 初始化 Store 和路由实例
 const userStore = useUserStore()
 const menuStore = useMenuStore()
+const notificationStore = useNotificationStore()
 const { cartVersion } = useCartRefresh() // 解构获取购物车版本号
 const router = useRouter()
 const route = useRoute()
@@ -355,6 +362,11 @@ onMounted(async () => {
   await menuStore.fetchMenus()
   updateNavigation(route.path)
   loadCartCount()
+  // 已登录用户建立通知 WebSocket 连接并获取未读数
+  if (userStore.token) {
+    notificationStore.connect(userStore.token)
+    notificationStore.fetchUnreadCount()
+  }
 })
 
 /**
@@ -402,6 +414,7 @@ const handleDropdownCommand = async (command) => {
       await logoutApi(userStore.refreshToken)
     } catch (err) {
     } finally {
+      notificationStore.disconnect()
       userStore.clearInfo()
       ElMessage.success('已退出登录')
       await router.push('/')
@@ -441,6 +454,7 @@ const handleMobileLogout = async () => {
     await logoutApi(userStore.refreshToken)
   } catch (err) {
   } finally {
+    notificationStore.disconnect()
     userStore.clearInfo()
     ElMessage.success('已退出登录')
     await router.push('/')
@@ -699,6 +713,10 @@ const handleMobileLogout = async () => {
     align-items: center;
     flex-shrink: 0;
     gap: 12px;
+  }
+
+  .mobile-notification {
+    padding: 0;
   }
 
   .mobile-right .cart-section {
