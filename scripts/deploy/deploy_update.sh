@@ -4,9 +4,13 @@
 # 适用场景：CI/CD 自动部署、手动日常更新
 #
 # 常用调用：
-#   手动更新：           bash scripts/deploy/deploy_update.sh
+#   智能更新：           bash scripts/deploy/deploy_update.sh          # 自动检测变更，只更新有改动的服务
+#   强制全量更新：       bash scripts/deploy/deploy_update.sh --all    # 重建所有服务镜像并重启
+#   仅更新后端(含celery)：bash scripts/deploy/deploy_update.sh --api-only
+#   仅重启 celery：      bash scripts/deploy/deploy_update.sh --celery
+#   仅更新 fastapi：     bash scripts/deploy/deploy_update.sh --fastapi
 #   CI/CD 全量部署：     bash scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup
-#   仅构建重启（回滚用）：bash scripts/deploy/deploy_update.sh --non-interactive --skip-migrate --skip-healthcheck
+#   仅构建重启(回滚用)： bash scripts/deploy/deploy_update.sh --non-interactive --skip-migrate --skip-healthcheck
 
 set -e
 
@@ -48,6 +52,10 @@ BACKUP_DB_BEFORE_MIGR=false  # 迁移前备份数据库，失败自动回滚
 POST_BACKUP=false         # 部署成功后异步执行全量备份
 ROLLBACK_MODE=false
 ROLLBACK_TARGET=""
+FORCE_ALL=false           # 强制全量更新所有服务
+CELERY_ONLY=false         # 仅重启 celery 服务
+FASTAPI_ONLY=false        # 仅更新 fastapi 服务
+API_ONLY=false            # 仅更新后端（api + celery）
 
 for arg in "$@"; do
     case "$arg" in
@@ -57,6 +65,10 @@ for arg in "$@"; do
         --force-sync)         FORCE_SYNC=true ;;
         --backup-db)          BACKUP_DB_BEFORE_MIGR=true ;;
         --post-backup)        POST_BACKUP=true ;;
+        --all)                FORCE_ALL=true ;;
+        --celery)             CELERY_ONLY=true ;;
+        --fastapi)            FASTAPI_ONLY=true ;;
+        --api-only)           API_ONLY=true ;;
         --rollback-to=*)      ROLLBACK_MODE=true; ROLLBACK_TARGET="${arg#*=}" ;;
     esac
 done
@@ -91,6 +103,28 @@ ask() {
     ans=$(echo "$ans" | tr '[:upper:]' '[:lower:]')
     [ -z "$ans" ] && ans="$default"
     [ "$ans" = "y" ] || [ "$ans" = "yes" ]
+}
+
+# 将 api 镜像复用到 celery_worker 和 celery_beat
+sync_celery_images() {
+    info "同步 celery 镜像（复用 api 镜像）..."
+    docker tag icube-api:latest icube-celery_worker:latest
+    docker tag icube-api:latest icube-celery_beat:latest
+    pass "celery 镜像已同步"
+}
+
+# 重启 celery 服务
+restart_celery() {
+    info "重启 celery_worker 和 celery_beat..."
+    docker compose up -d --force-recreate celery_worker celery_beat
+    pass "celery 服务已重启"
+}
+
+# Nginx 平滑 reload（刷新上游 DNS 缓存，零中断）
+reload_nginx() {
+    info "Nginx 平滑 reload（刷新上游容器地址）..."
+    docker compose exec -T nginx nginx -s reload
+    pass "Nginx reload 完成"
 }
 
 # ============================== 健康检查 ==============================
@@ -200,9 +234,14 @@ rollback_code() {
     git reset --hard "$target_commit"
     info "代码已回退，commit: $(git rev-parse --short HEAD)"
 
-    # 直接重建并启动所有服务（全量重建，确保回滚彻底）
+    # 重建前端镜像
     info "重建前端镜像..."
     docker compose up -d --build front 2>&1 | tail -3
+
+    # 重建后端镜像并同步到 celery
+    info "重建后端镜像..."
+    docker compose build api 2>&1 | tail -2
+    sync_celery_images
 
     info "启动全部服务..."
     docker compose up -d 2>&1 | tail -3
@@ -210,8 +249,10 @@ rollback_code() {
     info "收集静态文件..."
     docker compose exec -T api python manage.py collectstatic --noinput 2>&1 | tail -1
 
-    info "重启 API 容器..."
-    docker compose restart api 2>&1 | tail -2
+    info "强制重建 api + celery 容器..."
+    docker compose up -d --force-recreate api celery_worker celery_beat 2>&1 | tail -3
+
+    reload_nginx
 
     pass "回滚后服务已重建"
 }
@@ -319,17 +360,46 @@ CHANGE_BACK=$(echo "$CHANGED_FILES" | grep -c '^cube_api/' || true)
 CHANGE_MIGR=$(echo "$CHANGED_FILES" | grep -cE '^cube_api/.+/migrations/' || true)
 CHANGE_COMPOSE=$(echo "$CHANGED_FILES" | grep -c 'docker-compose.yml' || true)
 CHANGE_NGINX=$(echo "$CHANGED_FILES" | grep -c '^nginx/' || true)
+CHANGE_FASTAPI=$(echo "$CHANGED_FILES" | grep -c '^fastapi/' || true)
 
 echo "  前端文件变更:  $CHANGE_FRONT"
 echo "  后端文件变更:  $CHANGE_BACK"
 echo "  数据库迁移:    $CHANGE_MIGR"
 echo "  compose 配置:  $CHANGE_COMPOSE"
 echo "  Nginx 配置:    $CHANGE_NGINX"
+echo "  FastAPI 变更:  $CHANGE_FASTAPI"
+
+# ============================== 快速模式：--celery / --fastapi ==============================
+# 这些模式跳过代码拉取和完整流程，直接操作对应服务
+
+if [ "$CELERY_ONLY" = true ]; then
+    echo ""
+    info "[快速模式] 仅重启 celery 服务..."
+    sync_celery_images
+    restart_celery
+    pass "celery 服务已重启"
+    docker compose ps
+    exit 0
+fi
+
+if [ "$FASTAPI_ONLY" = true ]; then
+    echo ""
+    info "[快速模式] 重建并重启 fastapi 服务..."
+    docker compose build --pull fastapi
+    docker compose up -d --force-recreate fastapi
+    pass "fastapi 服务已更新"
+    docker compose ps
+    exit 0
+fi
 
 # ============================== [3/6] 前端变更 → rebuild front ==============================
 echo ""
-if [ "$CHANGE_FRONT" -gt 0 ]; then
-    warn "检测到前端代码变更，重新构建 front 镜像"
+if [ "$CHANGE_FRONT" -gt 0 ] || [ "$FORCE_ALL" = true ]; then
+    if [ "$FORCE_ALL" = true ] && [ "$CHANGE_FRONT" -eq 0 ]; then
+        info "[强制模式] 重建 front 镜像"
+    else
+        warn "检测到前端代码变更，重新构建 front 镜像"
+    fi
     info "[3/6] 构建并启动 front 容器..."
     docker compose up -d --build front
     pass "front 容器已重建"
@@ -337,7 +407,7 @@ else
     info "[3/6] 无前端代码变更，跳过 front rebuild"
 fi
 
-# ============================== [4/6] compose / nginx 配置变更 ==============================
+# ============================== [4/6] compose / nginx / fastapi 配置变更 ==============================
 if [ "$CHANGE_COMPOSE" -gt 0 ]; then
     echo ""
     warn "检测到 docker-compose.yml 变更，重新应用配置"
@@ -347,9 +417,21 @@ fi
 
 if [ "$CHANGE_NGINX" -gt 0 ]; then
     echo ""
-    warn "检测到 Nginx 配置变更，重启 Nginx"
-    docker compose restart nginx
-    pass "Nginx 已重启"
+    warn "检测到 Nginx 配置变更，reload Nginx"
+    reload_nginx
+fi
+
+# --- FastAPI 变更 → rebuild fastapi ---
+if [ "$CHANGE_FASTAPI" -gt 0 ] || [ "$FORCE_ALL" = true ]; then
+    echo ""
+    if [ "$CHANGE_FASTAPI" -gt 0 ]; then
+        warn "检测到 FastAPI 代码变更，重建 fastapi 镜像"
+    else
+        info "[强制模式] 重建 fastapi 镜像"
+    fi
+    docker compose build --pull fastapi
+    docker compose up -d --force-recreate fastapi
+    pass "fastapi 容器已重建并重启"
 fi
 
 # ============================== [5/6] 数据库迁移 + collectstatic + 后端重启 ==============================
@@ -433,11 +515,17 @@ docker compose exec -T api python manage.py collectstatic --noinput 2>&1 | tail 
 pass "静态文件收集完成"
 
 # --- 后端重建 ---
-if [ "$CHANGE_BACK" -gt 0 ] || [ "$CHANGE_MIGR" -gt 0 ] || [ "$CHANGE_COMPOSE" -gt 0 ]; then
-    warn "检测到后端/migration/compose 变更，重建 api 镜像并重启容器"
+if [ "$CHANGE_BACK" -gt 0 ] || [ "$CHANGE_MIGR" -gt 0 ] || [ "$CHANGE_COMPOSE" -gt 0 ] || [ "$FORCE_ALL" = true ] || [ "$API_ONLY" = true ]; then
+    if [ "$API_ONLY" = true ] || [ "$FORCE_ALL" = true ]; then
+        warn "[指定模式] 重建 api 镜像并重启"
+    else
+        warn "检测到后端/migration/compose 变更，重建 api 镜像并重启容器"
+    fi
     docker compose build --pull api
-    docker compose up -d --force-recreate api
-    pass "api 镜像已重建并重启"
+    sync_celery_images
+    docker compose up -d --force-recreate api celery_worker celery_beat
+    reload_nginx
+    pass "api + celery 镜像已重建并重启"
 else
     info "无后端核心变更，跳过 api rebuild"
 fi
