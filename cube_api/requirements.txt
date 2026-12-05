@@ -1,5 +1,6 @@
 asgiref==3.11.1
 attrs==26.1.0
+celery==5.4.0
 cffi==2.1.0
 colorama==0.4.6
 cryptography==49.0.0

@@ -115,6 +115,41 @@ services:
     networks:
       - icube_network
 
+  celery_worker:
+    # Celery Worker：异步任务执行（邮件、图片处理等）
+    build:
+      context: ./cube_api
+      dockerfile: Dockerfile
+    container_name: icube_celery_worker
+    restart: always
+    command: celery -A cube_api worker --loglevel=info --concurrency=2
+    environment:
+      - TZ=Asia/Shanghai
+      - DJANGO_SETTINGS_MODULE=cube_api.settings.prod
+      - DB_NAME=icube_db
+      - DB_USER=icube_api
+      - DB_PASSWORD=${DB_PASSWORD:-icube123}
+      - DB_HOST=db
+      - DB_PORT=3306
+      - CELERY_BROKER_URL=redis://redis:6379/2
+      - EMAIL_HOST=${EMAIL_HOST:-smtp.qq.com}
+      - EMAIL_PORT=${EMAIL_PORT:-465}
+      - EMAIL_USE_SSL=${EMAIL_USE_SSL:-True}
+      - EMAIL_HOST_USER=${EMAIL_HOST_USER:-}
+      - EMAIL_HOST_PASSWORD=${EMAIL_HOST_PASSWORD:-}
+      - EMAIL_DISPLAY_NAME=${EMAIL_DISPLAY_NAME:-ICube魔方平台}
+      - EMAIL_SMTP_ENABLED=${EMAIL_SMTP_ENABLED:-True}
+    volumes:
+      - ./cube_api/media:/app/media
+      - ./cube_api/cube_api/apps/shop/keys:/app/cube_api/apps/shop/keys:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - icube_network
+
   fastapi:
     # FastAPI 微服务：打乱公式生成器、后续 AI Agent 等
     build:

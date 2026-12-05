@@ -207,11 +207,14 @@ if _IS_TEST:
 # Redis 公共选项，由开发、测试及 prod.py 复用
 REDIS_BASE_OPTIONS = {
     "CLIENT_CLASS": "django_redis.client.DefaultClient",
-    # 连接池满时等待空闲连接，避免立即抛出连接池耗尽异常
+    # 连接池配置：BlockingConnectionPool 在连接池满时等待空闲连接，而非立即抛出
     "CONNECTION_POOL_CLASS": "redis.BlockingConnectionPool",
-    "CONNECTION_POOL_CLASS_KWARGS": {
+    "CONNECTION_POOL_KWARGS": {
         "max_connections": 50,  # 连接池最多维护 50 个连接
         "timeout": 20,  # 获取空闲连接最多等待 20 秒，不是网络连接超时
+        "health_check_interval": 30,  # 取出连接时校验是否还活着，避免用到已断开的连接
+        "socket_connect_timeout": 2,  # 建立连接超时 2 秒
+        "socket_timeout": 3,  # 读写超时 3 秒，避免 Redis 不可达时长时间阻塞
     },
     # 缓存值必须是 JSON 可序列化的数据
     "SERIALIZER": "django_redis.serializers.json.JSONSerializer",
@@ -433,6 +436,30 @@ SIMPLE_JWT = {
     "UPDATE_LAST_LOGIN": True,  # 更新最后登录时间
     "AUTH_HEADER_TYPES": ("Token",),  # Authorization 格式：Token <token>
 }
+
+# ==================== Celery 配置 ====================
+
+# Broker 使用 Redis，与缓存使用不同的 db（db 2），避免互相干扰
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/2")
+
+# 不配置结果后端，邮件类任务不需要获取返回值
+CELERY_RESULT_BACKEND = None
+
+# 任务序列化方式：JSON（安全，不使用 pickle）
+CELERY_TASK_SERIALIZER = "json"
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_RESULT_SERIALIZER = "json"
+
+# 时区与 Django 保持一致
+CELERY_TIMEZONE = TIME_ZONE
+
+# 禁用 worker 间 mingle（单 worker 场景不需要，且 kombu 5.4.x 在 Redis 7.x 下有 Lua 脚本兼容问题）
+CELERY_WORKER_ENABLE_MINGLE = False
+
+# 测试环境开启 eager 模式：任务同步执行，方便单元测试
+if _IS_TEST:
+    CELERY_TASK_ALWAYS_EAGER = True
+    CELERY_TASK_EAGER_PROPAGATES = True
 
 # ==================== OpenAPI 文档配置 ====================
 

@@ -112,6 +112,25 @@ CACHES = {
     }
 }
 
+# ==================== Celery 配置 ====================
+
+# Broker 使用 Redis，与缓存使用不同的 db（db 2），避免互相干扰
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://redis:6379/2")
+
+# 不配置结果后端，邮件类任务不需要获取返回值
+CELERY_RESULT_BACKEND = None
+
+# 任务序列化方式：JSON（安全，不使用 pickle）
+CELERY_TASK_SERIALIZER = "json"
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_RESULT_SERIALIZER = "json"
+
+# 时区与 Django 保持一致
+CELERY_TIMEZONE = TIME_ZONE
+
+# 禁用 worker 间 mingle（单 worker 场景不需要，且 kombu 5.4.x 在 Redis 7.x 下有 Lua 脚本兼容问题）
+CELERY_WORKER_ENABLE_MINGLE = False
+
 # ==================== django-unfold 配置 ====================
 
 # 允许同源页面嵌入管理后台，满足 Unfold 组件需求
