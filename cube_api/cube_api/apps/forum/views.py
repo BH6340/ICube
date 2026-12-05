@@ -19,7 +19,6 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from utils.common_pagination import UnifiedPagination
 from utils.common_response import APIResponse
-from utils.image_processor import process_image
 
 from .models import Comment, Post, PostCollect, PostImage, Report, Tag
 from .serializers import (
@@ -389,8 +388,8 @@ class PostViewSet(viewsets.ModelViewSet):
         """
         上传图片
 
-        上传帖子图片，返回图片URL。支持延迟关联机制（先上传后关联帖子）。
-        自动对图片进行压缩处理，可选1:1裁剪。
+        上传帖子图片，先保存原图再异步处理（压缩+裁剪+WebP转换），
+        接口立即返回，不阻塞用户请求。支持延迟关联机制（先上传后关联帖子）。
 
         验证规则：
             - 必须选择图片文件
@@ -417,22 +416,14 @@ class PostViewSet(viewsets.ModelViewSet):
 
         crop_square = request.data.get("crop_square", "false").lower() == "true"
 
-        processed_file = process_image(
-            image_file, max_width=1200, max_height=1200, quality=85, crop_square=crop_square, convert_webp=True
-        )
-
-        import os
-
-        from django.core.files.uploadedfile import InMemoryUploadedFile
-
-        new_name = f"{os.path.splitext(image_file.name)[0]}_compressed.webp"
-
-        processed_image = InMemoryUploadedFile(
-            processed_file, None, new_name, "image/webp", processed_file.tell(), None
-        )
-
-        post_image = PostImage(image=processed_image, alt=image_file.name.replace(".", "_"))
+        # 先保存原图，立即返回
+        post_image = PostImage(image=image_file, alt=image_file.name.replace(".", "_"))
         post_image.save()
+
+        # 触发异步图片处理任务
+        from .tasks import process_post_image_task
+
+        process_post_image_task.delay(post_image.id, crop_square=crop_square)
 
         serializer = PostImageSerializer(post_image, context={"request": request})
         return APIResponse(image=serializer.data)
