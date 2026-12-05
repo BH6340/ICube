@@ -457,9 +457,11 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_WORKER_ENABLE_MINGLE = False
 
 # 测试环境开启 eager 模式：任务同步执行，方便单元测试
+# broker 用 memory 传输，完全不依赖 Redis
 if _IS_TEST:
     CELERY_TASK_ALWAYS_EAGER = True
     CELERY_TASK_EAGER_PROPAGATES = True
+    CELERY_BROKER_URL = "memory://"
 
 # ==================== OpenAPI 文档配置 ====================
 

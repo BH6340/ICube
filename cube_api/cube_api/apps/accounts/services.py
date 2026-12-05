@@ -22,7 +22,6 @@ import string
 import time
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django_redis import get_redis_connection
 from loguru import logger
 
@@ -318,11 +317,7 @@ class EmailCodeService:
 
     @classmethod
     def _is_test_email(cls, email):
-        """判断是否为假邮箱：测试环境全部为 True，开发环境匹配后缀列表"""
-        import sys
-
-        if "test" in sys.argv:
-            return True
+        """判断是否为假邮箱（匹配 EMAIL_TEST_SUFFIXES 后缀）"""
         suffixes = getattr(settings, "EMAIL_TEST_SUFFIXES", [])
         email_lower = email.lower()
         return any(email_lower.endswith(s.lower()) for s in suffixes)
@@ -367,24 +362,12 @@ class EmailCodeService:
             logger.info("验证码（未发邮件）: email={}, code={}, smtp_enabled={}", email, code, smtp_enabled)
             return True, "验证码已发送"
 
-        # 真实发送邮件
-        subject_map = {
-            "register": "ICube 注册验证码",
-            "login": "ICube 登录验证码",
-            "reset": "ICube 重置密码验证码",
-        }
-        subject = subject_map.get(action, "ICube 验证码")
-        message = f"您的验证码是：{code}，5分钟内有效。如非本人操作请忽略此邮件。"
+        # 异步发送邮件（验证码已存入 Redis，接口立即返回）
+        from apps.accounts.tasks import send_verification_email_task
 
-        try:
-            send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [email])
-            logger.info("验证码邮件已发送: email={}, action={}", email, action)
-            return True, "验证码已发送"
-        except Exception as exc:
-            logger.error("验证码邮件发送失败: email={}, error={}", email, str(exc))
-            # 发送失败时清除 Redis 中的验证码和发送时间
-            con.delete(code_key, send_time_key)
-            return False, "验证码发送失败，请稍后重试"
+        send_verification_email_task.delay(email, code, action)
+        logger.info("验证码邮件已加入异步队列: email={}, action={}", email, action)
+        return True, "验证码已发送"
 
     @classmethod
     def verify_code(cls, action, email, code):
