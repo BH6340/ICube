@@ -456,6 +456,14 @@ CELERY_TIMEZONE = TIME_ZONE
 # 禁用 worker 间 mingle（单 worker 场景不需要，且 kombu 5.4.x 在 Redis 7.x 下有 Lua 脚本兼容问题）
 CELERY_WORKER_ENABLE_MINGLE = False
 
+# Celery Beat 定时任务调度
+CELERY_BEAT_SCHEDULE = {
+    "sync-post-views-every-5-minutes": {
+        "task": "apps.forum.tasks.sync_all_post_views",
+        "schedule": 300,  # 每 5 分钟同步一次浏览量
+    },
+}
+
 # 测试环境开启 eager 模式：任务同步执行，方便单元测试
 # broker 用 memory 传输，完全不依赖 Redis
 if _IS_TEST:

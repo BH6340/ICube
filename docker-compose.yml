@@ -150,6 +150,33 @@ services:
     networks:
       - icube_network
 
+  celery_beat:
+    # Celery Beat：定时任务调度（浏览量同步、支付超时取消等）
+    build:
+      context: ./cube_api
+      dockerfile: Dockerfile
+    container_name: icube_celery_beat
+    restart: always
+    command: celery -A cube_api beat --loglevel=info
+    environment:
+      - TZ=Asia/Shanghai
+      - DJANGO_SETTINGS_MODULE=cube_api.settings.prod
+      - DB_NAME=icube_db
+      - DB_USER=icube_api
+      - DB_PASSWORD=${DB_PASSWORD:-icube123}
+      - DB_HOST=db
+      - DB_PORT=3306
+      - CELERY_BROKER_URL=redis://redis:6379/2
+    volumes:
+      - ./cube_api/media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - icube_network
+
   fastapi:
     # FastAPI 微服务：打乱公式生成器、后续 AI Agent 等
     build:
