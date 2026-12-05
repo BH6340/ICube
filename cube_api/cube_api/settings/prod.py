@@ -168,7 +168,6 @@ CHANNEL_LAYERS = {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
             "hosts": [{"address": ("redis", 6379), "db": 3}],
-            "channel_capacity": 100,
         },
     },
 }
