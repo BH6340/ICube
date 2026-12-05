@@ -162,11 +162,13 @@ EMAIL_SMTP_ENABLED = os.getenv("EMAIL_SMTP_ENABLED", "True") == "True"
 # ==================== Channels 配置 ====================
 
 # Channel Layer 使用独立的 Redis db（db 3），与缓存、Celery 隔离
+# 生产环境 Docker 网络内通过服务名 redis 连接
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [os.getenv("CHANNELS_REDIS_URL", "redis://redis:6379/3")],
+            "hosts": [{"address": ("redis", 6379), "db": 3}],
+            "channel_capacity": 100,
         },
     },
 }
