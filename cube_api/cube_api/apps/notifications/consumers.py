@@ -43,6 +43,12 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
         认证方式：从 URL query 参数获取 JWT token
         """
         try:
+            qs = self.scope.get("query_string", b"")
+            logger.error(
+                "DEBUG query_string: type={}, repr={}",
+                type(qs).__name__,
+                repr(qs)[:300],
+            )
             self.user = await self._get_user_from_query_token()
 
             if not self.user or not self.user.is_authenticated:
