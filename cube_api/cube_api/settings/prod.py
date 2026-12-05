@@ -167,7 +167,7 @@ CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [{"address": ("redis", 6379), "db": 3}],
+            "hosts": [os.getenv("CHANNELS_REDIS_URL", "redis://redis:6379/3")],
         },
     },
 }
