@@ -504,12 +504,13 @@ jobs:
 
       # ==================== 部署通知（Server酱 → 微信，仅失败时通知）====================
       # 部署失败通知（可能已自动回滚）
-      - name: 微信通知 - 部署失败
-        if: failure()
-        run: |
-          curl -s -X POST "https://sctapi.ftqq.com/${{ secrets.SERVERCHAN_KEY }}.send" \
-            -d "title=ICube 部署失败" \
-            -d "des=Commit: ${{ github.event.head_commit.message }}%0A时间: $(date -u -d '+8 hours' '+%Y-%m-%d %H:%M:%S')%0A状态: ❌ 部署失败（可能已自动回滚）%0A[查看详情](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+      # 已按需求注释掉方糖（Server酱）推送
+      # - name: 微信通知 - 部署失败
+      #   if: failure()
+      #   run: |
+      #     curl -s -X POST "https://sctapi.ftqq.com/${{ secrets.SERVERCHAN_KEY }}.send" \
+      #       -d "title=ICube 部署失败" \
+      #       -d "des=Commit: ${{ github.event.head_commit.message }}%0A时间: $(date -u -d '+8 hours' '+%Y-%m-%d %H:%M:%S')%0A状态: ❌ 部署失败（可能已自动回滚）%0A[查看详情](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
 
       # ==================== 部署日志持久化 ====================
       # 将 SSH 部署的 stdout 保存为 artifact，便于排查部署失败
@@ -603,12 +604,13 @@ jobs:
             bash ./scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup
 
       # 部署失败微信通知（仅失败时，节省配额）
-      - name: 微信通知 - 自动部署失败
-        if: failure()
-        run: |
-          curl -s -X POST "https://sctapi.ftqq.com/${{ secrets.SERVERCHAN_KEY }}.send" \
-            -d "title=ICube 自动部署失败" \
-            -d "des=时间: $(date -u -d '+8 hours' '+%Y-%m-%d %H:%M:%S')%0A状态: ❌ 自动部署失败（可能已自动回滚）%0A[查看详情](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+      # 已按需求注释掉方糖（Server酱）推送
+      # - name: 微信通知 - 自动部署失败
+      #   if: failure()
+      #   run: |
+      #     curl -s -X POST "https://sctapi.ftqq.com/${{ secrets.SERVERCHAN_KEY }}.send" \
+      #       -d "title=ICube 自动部署失败" \
+      #       -d "des=时间: $(date -u -d '+8 hours' '+%Y-%m-%d %H:%M:%S')%0A状态: ❌ 自动部署失败（可能已自动回滚）%0A[查看详情](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
 
       # 部署日志持久化（即使失败也保存，便于排查）
       - name: 保存自动部署日志
@@ -626,14 +628,6 @@ jobs:
           name: auto-deploy-log-${{ github.run_id }}
           path: auto-deploy.log
           retention-days: 90
-        continue-on-error: true
-
-      # 将部署日志输出到 annotation（公开可读，便于无 token 时排查失败原因）
-      - name: 输出部署日志到 annotation
-        if: always()
-        run: |
-          LOG_CONTENT=$(tail -c 45000 auto-deploy.log 2>/dev/null | tr '\n' ' ' | tr '\r' ' ')
-          echo "::error title=部署日志::${LOG_CONTENT}"
         continue-on-error: true
 
   # ===========================================================================
