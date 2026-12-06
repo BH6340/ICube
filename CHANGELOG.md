@@ -228,6 +228,7 @@
 - docs: 新增通知系统、WebSocket 实时推送与 Celery 异步任务文档 (058149b)
 - docs: 更新修改日志，记录部署脚本增强改动 (a5ef1af)
 - docs: 更新修改日志并重新生成干净的 CHANGELOG (e235e74)
+- docs: 记录 Cloudflare Tunnel 部署改造 (5ecfe5f)
 
 
 ## refactor - 重构
