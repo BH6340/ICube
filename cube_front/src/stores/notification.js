@@ -191,8 +191,8 @@ export const useNotificationStore = defineStore('notification', () => {
     try {
       const res = await getNotificationList(params)
       if (res.code === 100) {
-        list.value = res.data.results || res.data
-        total.value = res.data.count || res.data.length || 0
+        list.value = res.data.items || res.data.results || res.data || []
+        total.value = res.data.total || res.data.count || 0
       }
     } finally {
       loading.value = false
