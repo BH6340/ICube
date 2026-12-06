@@ -214,7 +214,7 @@ git commit -m "feat: xxx [deploy]" && git push origin dev  # 快速部署
 # Actions 页面 Run workflow → 手动部署
 ```
 
-部署流水线统一在 `cicd.yml` 中：CI 检查 → merge dev→main → SSH 部署 → 同步 dev → 生成 CHANGELOG → 失败微信通知。
+部署流水线统一在 `cicd.yml` 中：CI 检查 → merge dev→main → 经 Cloudflare Tunnel SSH 部署到本地 WSL → 同步 dev → 生成 CHANGELOG → 失败微信通知。
 
 ### 原方案：PR 流程（历史保留）
 
@@ -261,10 +261,10 @@ git commit -m "feat: xxx [deploy]" && git push origin dev  # 快速部署
 
 | Secret | 说明 |
 |--------|------|
-| `SERVER_HOST` | 服务器公网 IP |
-| `SERVER_USER` | SSH 用户名 |
-| `SSH_PRIVATE_KEY` | 部署专用 SSH 私钥 |
-| `DEPLOY_PATH` | 服务器项目路径 |
+| `SERVER_HOST` | SSH 目标域名（当前 `ssh.bh6340.me`，经 Cloudflare Tunnel，非公网 IP） |
+| `SERVER_USER` | SSH 用户名（当前 `bh`） |
+| `SSH_PRIVATE_KEY` | 部署专用 SSH 私钥（当前 `icube_deploy`） |
+| `DEPLOY_PATH` | 服务器项目路径（当前 `/home/bh/ICube`） |
 | `SERVERCHAN_KEY` | Server酱微信通知密钥 |
 | `WEB_DEPLOY_TOKEN` | 个人访问令牌 PAT，供 cicd.yml 推送受保护 main（auto-merge + 部署必需） |
 

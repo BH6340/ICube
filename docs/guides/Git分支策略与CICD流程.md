@@ -321,7 +321,7 @@ push tag web-v1.1.0
   ├─ 检查 dev 与 main 是否有差异
   │    └─ 无差异 → 跳过 merge
   ├─ 合并 dev 到 main（release 模式 merge commit）→ push main
-  ├─ SSH 部署到服务器（deploy_update.sh）
+  ├─ 经 Cloudflare Tunnel SSH 部署到本地 WSL（deploy_update.sh）
   ├─ 同步 dev 到 main（git reset --hard + force push）
   ├─ 生成 CHANGELOG → 推到 dev
   └─ 微信通知（失败时通知）
@@ -505,12 +505,14 @@ Squash merge 把 PR 的所有 commit 压成一个，main 历史干净整洁。
 
 | Secret | 用途 |
 |--------|------|
-| `SERVER_HOST` | 服务器 IP 地址 |
-| `SERVER_USER` | SSH 登录用户名 |
-| `SSH_PRIVATE_KEY` | SSH 私钥 |
-| `DEPLOY_PATH` | 服务器项目路径 |
+| `SERVER_HOST` | SSH 目标域名（当前为 `ssh.bh6340.me`，经 Cloudflare Tunnel，**不是公网 IP**） |
+| `SERVER_USER` | SSH 登录用户名（当前为 `bh`） |
+| `SSH_PRIVATE_KEY` | SSH 私钥（当前为 `icube_deploy`） |
+| `DEPLOY_PATH` | 服务器项目路径（当前为 `/home/bh/ICube`） |
 | `SERVERCHAN_KEY` | Server酱微信通知密钥 |
 | `WEB_DEPLOY_TOKEN` | 个人访问令牌 PAT，供 `cicd.yml` 推送受保护的 main 分支（auto-merge + 部署 merge 都需要） |
+
+> **部署链路（Cloudflare Tunnel）**：部署目标是本地 WSL，家庭宽带回环地址，无法直接暴露 22 端口。`cloudflared/config.yml` 增加 `ssh.bh6340.me → tcp://host.docker.internal:22` 的 ingress，Cloudflare DNS 添加 `ssh` 的 CNAME 指向隧道；CI 中安装 `cloudflared`，用 `ssh -o ProxyCommand="cloudflared access ssh --hostname %h"` 连接，无需公网 IP、端口映射或开启路由器端口。
 
 > Secrets 是什么？就是存密码的地方。你不想把服务器密码写进代码里吧？那就存在 GitHub 的 Secrets 里，CI 运行时才能读取到，代码里看不到明文。
 

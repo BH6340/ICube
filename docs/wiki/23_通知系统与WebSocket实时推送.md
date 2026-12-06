@@ -232,7 +232,7 @@ send_notification_task()
 
 ## 23.5 API 接口
 
-[NotificationViewSet](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/notifications/views.py#L17-L61) 继承自 `GenericViewSet`，所有接口均需登录（`IsAuthenticated`）。
+[NotificationViewSet](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/notifications/views.py#L17-L64) 继承自 `GenericViewSet`，所有接口均需登录（`IsAuthenticated`）。
 
 路由通过 [DefaultRouter](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/notifications/urls.py) 注册，完整路径为 `/api/notifications/...`。
 
@@ -247,7 +247,11 @@ send_notification_task()
 - `page`：页码，默认 1
 - `page_size`：每页数量，默认 20，最大 50
 
-**列表返回**：`{items, total, page, page_size}`，遵循统一分页响应格式。
+**列表返回**：业务数据统一包在 `data` 字段内，形如 `{code: 100, msg, data: {items, total, page, page_size}}`。前端读取时必须走 `res.data.items` / `res.data.total`，不可直接读顶层 `items`。
+
+**未读数返回**：`{code: 100, msg, data: {count}}`，前端读取 `res.data.count`。
+
+> 注意：`APIResponse(items=...)` 会把 kwargs 平铺到响应顶层而不生成 `data`，通知接口已统一改为 `APIResponse(data={...})`。新增接口时务必显式传 `data`，否则前端按 `res.data.xxx` 读取会抛 `Cannot read properties of undefined`。
 
 ## 23.6 前端集成
 
