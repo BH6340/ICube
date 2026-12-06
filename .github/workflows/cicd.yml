@@ -533,24 +533,89 @@ jobs:
         continue-on-error: true
 
   # ===========================================================================
+  # 自动部署 Job：auto-merge 成功后，检测到代码变更则自动按需部署
+  # ===========================================================================
+  # 职责：日常 push dev → CI 通过 → auto-merge 合并 main 后，自动触发服务器部署
+  # 智能跳过：纯文档/配置变更（docs/**、README.md 等）不部署，避免无意义的容器重启
+  # 与 deploy job 互补：
+  #   deploy      负责 [deploy]/tag/手动触发（含 merge + 部署）
+  #   auto-deploy 负责日常自动部署（auto-merge 已合并，仅部署）
+  # 部署脚本 deploy_update.sh 内部已实现智能变更检测，只重建有改动的服务
+  # ===========================================================================
+  auto-deploy:
+    name: 自动部署（按需）
+    needs: auto-merge
+    # 仅当本次 push 含代码变更时才运行整个 job；纯文档变更直接 skipped，切断下游 sync-dev/changelog
+    # 用 job 级 if 而非步骤级判断，确保无变更时 job 状态为 skipped（而非 success），避免误触发后置 job
+    if: |
+      needs.auto-merge.result == 'success' && !cancelled() &&
+      (
+        contains(toJSON(github.event.commits), '"cube_api/') ||
+        contains(toJSON(github.event.commits), '"cube_front/') ||
+        contains(toJSON(github.event.commits), '"fastapi/') ||
+        contains(toJSON(github.event.commits), '"nginx/') ||
+        contains(toJSON(github.event.commits), '"docker-compose.yml') ||
+        contains(toJSON(github.event.commits), '"scripts/')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: 变更检测结果
+        run: echo "✅ 检测到代码变更，开始自动部署"
+
+      # SSH 调用服务器部署脚本（有代码变更时才执行）
+      # deploy_update.sh 内部已实现智能变更检测，只重建有改动的服务
+      # --backup-db 仅在有 migration 变更时才执行备份+迁移
+      - name: SSH 自动部署
+        id: deploy
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            cd ${{ secrets.DEPLOY_PATH }}
+            bash ./scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup
+
+      # 部署失败微信通知（仅失败时，节省配额）
+      - name: 微信通知 - 自动部署失败
+        if: failure()
+        run: |
+          curl -s -X POST "https://sctapi.ftqq.com/${{ secrets.SERVERCHAN_KEY }}.send" \
+            -d "title=ICube 自动部署失败" \
+            -d "des=时间: $(date -u -d '+8 hours' '+%Y-%m-%d %H:%M:%S')%0A状态: ❌ 自动部署失败（可能已自动回滚）%0A[查看详情](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+
+      # 部署日志持久化（即使失败也保存，便于排查）
+      - name: 保存自动部署日志
+        if: always()
+        env:
+          DEPLOY_STDOUT: ${{ steps.deploy.outputs.stdout }}
+        run: |
+          printf '%s\n' "$DEPLOY_STDOUT" > auto-deploy.log
+        continue-on-error: true
+
+      - name: 上传自动部署日志
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: auto-deploy-log-${{ github.run_id }}
+          path: auto-deploy.log
+          retention-days: 90
+        continue-on-error: true
+
+  # ===========================================================================
   # 后置 Job 1/2：同步 dev 到 main
   # ===========================================================================
   # 职责：部署成功后将 dev 分支强制同步到 main 最新 commit
   # 原因：merge commit 后 dev 与 main 分叉，强制同步确保下次提交从最新代码开始
-  # 依赖：deploy 成功
-  # 触发：与 deploy 一致（tag 发版 / [deploy] 快速部署 / 手动触发）
+  # 依赖：deploy 或 auto-deploy 成功（任一即可）
   # ===========================================================================
   sync-dev:
     name: 同步 dev 到 main
     if: |
       !cancelled() &&
-      (
-        github.event_name == 'workflow_dispatch' ||
-        startsWith(github.ref, 'refs/tags/web-v') ||
-        (github.ref == 'refs/heads/dev' && contains(toJSON(github.event.commits), '[deploy]'))
-      )
+      (needs.deploy.result == 'success' || needs.auto-deploy.result == 'success')
     runs-on: ubuntu-latest
-    needs: deploy
+    needs: [deploy, auto-deploy]
     permissions:
       contents: write              # 需要写权限才能 force push 到 dev
     steps:
@@ -574,18 +639,13 @@ jobs:
   # ===========================================================================
   # 职责：从 git log 按 conventional commit 类型分组生成 CHANGELOG.md
   # 提交目标：推送到 dev 分支（main 受保护无法直接 push），随下次 PR 进入 main
-  # 依赖：sync-dev 成功
-  # 触发：与 deploy 一致（tag 发版 / [deploy] 快速部署 / 手动触发）
+  # 依赖：sync-dev 成功（deploy 或 auto-deploy 触发的部署链路均会走到这里）
   # ===========================================================================
   changelog:
     name: 生成 CHANGELOG
     if: |
       !cancelled() &&
-      (
-        github.event_name == 'workflow_dispatch' ||
-        startsWith(github.ref, 'refs/tags/web-v') ||
-        (github.ref == 'refs/heads/dev' && contains(toJSON(github.event.commits), '[deploy]'))
-      )
+      needs.sync-dev.result == 'success'
     runs-on: ubuntu-latest
     needs: sync-dev
     permissions:
@@ -620,6 +680,9 @@ jobs:
               fi
             done
           } > CHANGELOG.md
+          # 排除 changelog 自身产生的 commit，防止自我驱动死循环
+          # （否则每次生成都会多一行 "docs: 自动更新 CHANGELOG"，导致反复 commit）
+          sed -i '/自动更新 CHANGELOG/d' CHANGELOG.md
 
       # 提交 CHANGELOG 到 dev 分支
       # git diff --staged --quiet 检测是否有变更，无变更则跳过 commit
