@@ -1,4 +1,3 @@
-# deploy-verify: 验证 Cloudflare Tunnel 部署链路（临时）
 """
 统一响应封装模块
 
