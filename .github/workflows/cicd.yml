@@ -483,8 +483,19 @@ jobs:
           echo "✅ 已合并 dev 到 main"
 
       # ======================================================================
+      # 安装 cloudflared（通过 Cloudflare Tunnel 访问本地 WSL 的 SSH）
+      # ======================================================================
+      - name: 安装 cloudflared
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/cloudflared" --version
+
+      # ======================================================================
       # SSH 部署（核心步骤）
       # ======================================================================
+      # 通过 cloudflared access ssh 作为 ProxyCommand 连接 WSL 宿主的 sshd
       # 统一调用 deploy_update.sh，该脚本已集成：
       #   --force-sync     强制同步远程代码（本地改动自动备份为 patch）
       #   --backup-db      迁移前备份数据库，失败自动回滚数据库 + 代码
@@ -493,37 +504,23 @@ jobs:
       # 脚本内部还包含：智能变更检测、增量构建、健康检查 + 代码回滚
       - name: SSH 部署
         id: deploy
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            cd ${{ secrets.DEPLOY_PATH }}
-            bash ./scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup
-
-      # ==================== 部署通知（Server酱 → 微信，仅失败时通知）====================
-      # 部署失败通知（可能已自动回滚）
-      # 已按需求注释掉方糖（Server酱）推送
-      # - name: 微信通知 - 部署失败
-      #   if: failure()
-      #   run: |
-      #     curl -s -X POST "https://sctapi.ftqq.com/${{ secrets.SERVERCHAN_KEY }}.send" \
-      #       -d "title=ICube 部署失败" \
-      #       -d "des=Commit: ${{ github.event.head_commit.message }}%0A时间: $(date -u -d '+8 hours' '+%Y-%m-%d %H:%M:%S')%0A状态: ❌ 部署失败（可能已自动回滚）%0A[查看详情](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
-
-      # ==================== 部署日志持久化 ====================
-      # 将 SSH 部署的 stdout 保存为 artifact，便于排查部署失败
-      # always() 确保即使部署失败也会保存日志
-      # continue-on-error 确保日志保存失败不影响整体流程
-      - name: 保存部署日志
-        if: always()
         env:
-          DEPLOY_STDOUT: ${{ steps.deploy.outputs.stdout }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
-          printf '%s\n' "$DEPLOY_STDOUT" > deploy.log
-        continue-on-error: true
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          set -o pipefail
+          ssh -o StrictHostKeyChecking=no \
+              -o UserKnownHostsFile=/dev/null \
+              -o ProxyCommand="cloudflared access ssh --hostname %h" \
+              -i ~/.ssh/id_deploy \
+              "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}" \
+              "cd ${{ secrets.DEPLOY_PATH }} && bash ./scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup" \
+              2>&1 | tee deploy.log
 
+      # 部署日志持久化：deploy.log 由上面的 tee 生成，失败也保留
+      # always() 确保即使部署失败也会上传
       - name: 上传部署日志
         if: always()
         uses: actions/upload-artifact@v5
@@ -589,19 +586,34 @@ jobs:
       - name: 变更检测结果
         run: echo "✅ 检测到代码变更，开始自动部署"
 
+      # 安装 cloudflared（通过 Cloudflare Tunnel 访问本地 WSL 的 SSH）
+      - name: 安装 cloudflared
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/cloudflared" --version
+
       # SSH 调用服务器部署脚本（有代码变更时才执行）
+      # 通过 cloudflared access ssh 作为 ProxyCommand 连接 WSL 宿主的 sshd
       # deploy_update.sh 内部已实现智能变更检测，只重建有改动的服务
       # --backup-db 仅在有 migration 变更时才执行备份+迁移
       - name: SSH 自动部署
         id: deploy
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            cd ${{ secrets.DEPLOY_PATH }}
-            bash ./scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          set -o pipefail
+          ssh -o StrictHostKeyChecking=no \
+              -o UserKnownHostsFile=/dev/null \
+              -o ProxyCommand="cloudflared access ssh --hostname %h" \
+              -i ~/.ssh/id_deploy \
+              "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}" \
+              "cd ${{ secrets.DEPLOY_PATH }} && bash ./scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup" \
+              2>&1 | tee auto-deploy.log
 
       # 部署失败微信通知（仅失败时，节省配额）
       # 已按需求注释掉方糖（Server酱）推送
@@ -612,15 +624,7 @@ jobs:
       #       -d "title=ICube 自动部署失败" \
       #       -d "des=时间: $(date -u -d '+8 hours' '+%Y-%m-%d %H:%M:%S')%0A状态: ❌ 自动部署失败（可能已自动回滚）%0A[查看详情](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
 
-      # 部署日志持久化（即使失败也保存，便于排查）
-      - name: 保存自动部署日志
-        if: always()
-        env:
-          DEPLOY_STDOUT: ${{ steps.deploy.outputs.stdout }}
-        run: |
-          printf '%s\n' "$DEPLOY_STDOUT" > auto-deploy.log
-        continue-on-error: true
-
+      # 部署日志持久化：auto-deploy.log 由上面的 tee 生成，失败也保留
       - name: 上传自动部署日志
         if: always()
         uses: actions/upload-artifact@v5

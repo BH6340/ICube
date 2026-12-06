@@ -263,6 +263,9 @@ services:
       - TUNNEL_HA_CONNECTIONS=8
     volumes:
       - ./cloudflared/config.yml:/etc/cloudflared/config.yml:ro
+    # 让容器能通过 host.docker.internal 访问 WSL 宿主的 sshd（SSH 入口需要）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - nginx
     networks:

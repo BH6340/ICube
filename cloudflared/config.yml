@@ -4,4 +4,8 @@ credentials-file: /etc/cloudflared/.cloudflared/ae8db8e0-9361-401e-9dd8-bd3c0582
 ingress:
   - hostname: bh6340.me
     service: http://icube_nginx:80
+  # SSH 入口：供 GitHub Actions 部署使用
+  # host.docker.internal 指向 WSL 宿主，sshd 监听 0.0.0.0:22
+  - hostname: ssh.bh6340.me
+    service: tcp://host.docker.internal:22
   - service: http_status:404
