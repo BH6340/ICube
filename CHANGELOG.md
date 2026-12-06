@@ -82,6 +82,16 @@
 - feat: 更新应用图标资源及配置 (9ba612b)
 - feat(timer): 拆分历史记录为今日记录并优化详情展示 (912d592)
 - feat(timer): 拆分历史记录为今日记录并优化详情展示  &  ci(app-build): 新增更新说明输入及自动获取逻辑 (#76) (af1e596)
+- feat(redis): 新增 Redis 备份脚本与配置 (c617add)
+- feat: 新增打乱公式微服务及前端交互功能 (a702c25)
+- feat(cube_app): 新增蓝牙测试功能与 GAN 魔方蓝牙驱动 (3f8471b)
+- feat(cube_api): 集成 Celery 异步任务系统 (e702bd8)
+- feat(accounts): 验证码邮件发送改为异步 (b0cc896)
+- feat(forum): 新增浏览量定时自动同步任务 (dce6803)
+- feat(shop): 新增订单超时未支付自动取消 (bbc7502)
+- feat(notifications): 新增通知系统基础功能 (e8e38ce)
+- feat(notifications): 新增 WebSocket 实时通知推送 (4eaf1f1)
+- feat(cube_front): 新增通知铃铛组件与 WebSocket 实时推送 (3723a7b)
 
 
 ## fix - 修复
@@ -147,6 +157,15 @@
 - fix(nginx): 简化代理重写规则统一跳转至monitor前缀 (a3d2b0f)
 - fix(nginx): 简化代理重写规则统一跳转至monitor前缀 (#74) (29017a7)
 - fix(home): 修复版本文件不存在时的报错并优化数据库备份脚本的git stash逻辑 (#77) (3c22b44)
+- fix(notifications): 修复 WebSocket 生产环境连接问题 (0c2a75c)
+- fix(notifications): 生产环境 Channel Layer 改用 Redis 服务名连接 (42d0a28)
+- fix(notifications): 修复 CI 中 WebSocket 测试收集失败 (2eb3646)
+- fix(notifications): 修复 Channel Layer channel_capacity 配置格式错误 (a2eaa30)
+- fix(notifications): 修复 WebSocket query_string 解析兼容问题 (2f6b590)
+- fix(notifications): 修复 Channel Layer Redis 配置 tuple 格式不兼容问题 (2cac24f)
+- fix(deploy): 修复部署后 Nginx DNS 缓存过时导致 502 (25051c3)
+- fix(notification): 修复 token 过期后 WebSocket 无法重连 (22dd36a)
+- fix(notification): 修复通知列表字段不匹配导致点击铃铛报错 (c24f695)
 
 
 ## docs - 文档
@@ -182,39 +201,31 @@
 - docs: 修复文档站点挂载路径与注释说明 (0f0aa12)
 - docs: add OCR test screenshots, resume and CI/CD feasibility report (f7ef77c)
 - docs文档更新目录 (#10) (748ac49)
-- docs: 自动更新 CHANGELOG (#12) (9c368ec)
 - docs(guides): 添加手动拉取代码的四类场景说明 (#14) (65601dd)
 - docs: 添加日志查看指南并完善CI/CD配置 (#15) (9748e65)
 - docs: 更新ICube面试文档  (#33) (da42a6e)
 - docs: 更新ICube面试文档 (#34) (9c0125b)
 - docs(env): 添加 Cloudflare Tunnel 配置示例  (#41) (2ca4c3a)
 - fix(cube_api): 修复生产环境Admin登录403与CORS白名单失效问题 (#47) (25f5c14)
-- docs: 自动更新 CHANGELOG (#51) (354c306)
-- docs: 自动更新 CHANGELOG (53d83bf)
 - docs: 自动生成 CHANGELOG (fa7650a)
 - docs: 全量同步更新CI/CD与部署相关文档 (#71) (14b8969)
-- docs: 自动更新 CHANGELOG (6774213)
 - docs: 自动生成 CHANGELOG (c3ab447)
-- docs: 自动更新 CHANGELOG (6a2110a)
-- docs: 自动更新 CHANGELOG (416c2ca)
 - docs(formula): 新增魔方公式教程相关示例图片 (3712ad1)
-- docs: 自动更新 CHANGELOG (29d86e9)
 - docs: 自动生成 CHANGELOG (5f43132)
-- docs: 自动更新 CHANGELOG (9d5f7c5)
 - docs: 自动生成 CHANGELOG (341ba54)
-- docs: 自动更新 CHANGELOG (d1cf8c7)
-- docs: 自动更新 CHANGELOG (54f1a63)
-- docs: 自动更新 CHANGELOG (e26a3de)
 - docs: 删除废弃的 Admin 后台优化计划文档和蓝绿部署文档 (0f54de0)
 - docs: 更新跨端文档添加双 Token 与多端登录机制说明 (d09788b)
 - docs: 自动生成 CHANGELOG (16122d3)
 - docs: 更新文档记录双 Token 架构、多端登录及监控系统 (6082f65)
-- docs: 自动更新 CHANGELOG (c293d33)
 - docs: 更新项目文档，补充双Token、多端登录及智能魔方功能说明 (061fec5)
 - docs: 优化文档页面移动端适配 (f0ae83b)
-- docs: 自动更新 CHANGELOG (611a557)
 - docs: 自动生成 CHANGELOG (585e1f5)
 - docs: 自动生成 CHANGELOG (8a54422)
+- docs: 更新 README.md 中的文档链接，移除服务器 IP 地址 (7a13fc0)
+- docs: 新增数据库备份与 Redis 持久化专题文档 (98d4971)
+- docs: 新增 FastAPI 微服务相关文档及部署配置 (a801422)
+- docs: 新增通知系统、WebSocket 实时推送与 Celery 异步任务文档 (058149b)
+- docs: 更新修改日志，记录部署脚本增强改动 (a5ef1af)
 
 
 ## refactor - 重构
@@ -244,6 +255,11 @@
 - refactor(frontend): 修复魔方转动逻辑与焦点滚动问题 (#72) (c764cb1)
 
 
+## perf - 性能
+
+- perf(forum): 帖子图片上传改为异步处理 (5c7d464)
+
+
 ## ci - CI/CD
 
 - ci(cicd): 替换路径检测工具并优化条件判断 (#16) (0d57f9d)
@@ -259,6 +275,14 @@
 - ci(app-build): 新增更新说明输入及自动获取逻辑 (fc698ff)
 - ci: 新增dev合并main及自动部署流程 (c3eddf3)
 - ci(app-build): 拆分上传 APK 和更新版本文件步骤[deploy] (077c12f)
+- ci: 修改 CICD 触发与部署规则 (07e0d7b)
+- ci: 修改 CICD 触发与部署规则   &  docs: 更新 README.md 中的文档链接，移除服务器 IP 地址 (#78) (1c3168b)
+- ci: 更新 CI/CD 工作流，新增自动合并 dev 到 main 逻辑 (3d8b18f)
+- ci: 整合web-deploy.yml到cicd.yml并更新部署流程 (9e6e256)
+- ci: 更新 cicd.yml 自动合并条件并停用 web-deploy.yml (8ce2055)
+- ci(docker): 为 redis 容器添加时区配置 (ae02a19)
+- ci: 优化 CI 工作流的 dev 到 main 合并逻辑 (bc1cf3b)
+- ci: push dev 合并 main 后自动按需部署 (a31c00c)
 
 
 ## build - 构建
@@ -334,7 +358,6 @@
 - chore(ci): 清理cicd.yml中的合并冲突残留  (#13) (f570384)
 - chore(scripts): 更新自动拉取脚本，适配双分支同步逻辑  (#19) (1fc14f5)
 - chore(auto-pull): 为auto-pull脚本新增本地dev分支超前保护 (#20) (30a3224)
-- chore(docker&deploy)&docs: 为api容器添加上海时区配置 & 添加支付宝密钥文件挂载配置 & 自动更新 CHANGELOG (#22) (3808c0e)
 - chore(deploy): 优化部署脚本与文档细节  (#28) (edf8183)
 - chore(gitignore): 新增git忽略配置 (#36) (b8b9e70)
 - chore(gitignore): 新增git忽略配置 (#37) (71f7dbe)
@@ -352,5 +375,14 @@
 - chore(nginx): 新增 uptime-kuma 的 socket.io 代理配置  (#75) (6ab6e53)
 - chore(monitoring): 优化告警脚本配置读取逻辑[deploy] (5609212)
 - chore(monitoring): 优化告警脚本的.env文件加载逻辑[deploy] (ba5c65e)
+- chore(scripts): 完善 Redis 备份脚本支持 AOF 多文件格式 (7699a7c)
+- chore(scripts): 更新 Redis 备份脚本兼容新版 multi-part AOF 格式 (0e4942d)
+- chore(scripts): 统一使用 %s 格式化字符串替代 {} (c328aeb)
+- chore: 添加 .env.backup 至 .gitignore (e27f3c0)
+- chore: 新增2026-11-09收集的魔方教程文章及相关资源 (b6150da)
+- chore: requirements.txt 新增 daphne 依赖 (3a51395)
+- chore(notifications): 添加 WebSocket query_string 调试日志 (ca96a83)
+- chore(notifications): 添加 WebSocket 认证失败调试日志 (4b065e1)
+- chore(deploy): 增强部署脚本，新增 celery/fastapi 支持与 nginx reload (258870e)
 
 
