@@ -603,6 +603,27 @@ jobs:
         continue-on-error: true
 
   # ===========================================================================
+  # 临时诊断 Job：打印 github.event.commits，排查 auto-deploy 代码检测失效
+  # ===========================================================================
+  debug-event:
+    name: 诊断 event.commits
+    needs: auto-merge
+    if: needs.auto-merge.result == 'success' && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: 打印 commits 数据
+        run: |
+          echo "event_name=${{ github.event_name }}"
+          echo "ref=${{ github.ref }}"
+          echo "forced=${{ github.event.forced }}"
+          echo "commits_length=${{ github.event.commits && github.event.commits.length || 0 }}"
+          echo "contains_cube_api=${{ contains(toJSON(github.event.commits), '\"cube_api/') }}"
+          echo "contains_cube_front=${{ contains(toJSON(github.event.commits), '\"cube_front/') }}"
+          echo "contains_scripts=${{ contains(toJSON(github.event.commits), '\"scripts/') }}"
+          echo "===== commits_json ====="
+          echo '${{ toJSON(github.event.commits) }}'
+
+  # ===========================================================================
   # 后置 Job 1/2：同步 dev 到 main
   # ===========================================================================
   # 职责：部署成功后将 dev 分支强制同步到 main 最新 commit
