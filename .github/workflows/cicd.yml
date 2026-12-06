@@ -613,15 +613,11 @@ jobs:
     steps:
       - name: 打印 commits 数据
         run: |
-          echo "event_name=${{ github.event_name }}"
-          echo "ref=${{ github.ref }}"
-          echo "forced=${{ github.event.forced }}"
-          echo "commits_length=${{ github.event.commits && github.event.commits.length || 0 }}"
-          echo "contains_cube_api=${{ contains(toJSON(github.event.commits), '\"cube_api/') }}"
-          echo "contains_cube_front=${{ contains(toJSON(github.event.commits), '\"cube_front/') }}"
-          echo "contains_scripts=${{ contains(toJSON(github.event.commits), '\"scripts/') }}"
-          echo "===== commits_json ====="
-          echo '${{ toJSON(github.event.commits) }}'
+          JSON='${{ toJSON(github.event.commits) }}'
+          JSON_ONELINE=$(printf '%s' "$JSON" | tr -d '\n\r')
+          echo "::notice title=meta::event=${{ github.event_name }} forced=${{ github.event.forced }} len=${{ github.event.commits && github.event.commits.length || 0 }} before=${{ github.event.before }}"
+          echo "::notice title=contains::cube_api=${{ contains(toJSON(github.event.commits), '\"cube_api/') }} front=${{ contains(toJSON(github.event.commits), '\"cube_front/') }} scripts=${{ contains(toJSON(github.event.commits), '\"scripts/') }}"
+          echo "::notice title=json_head::${JSON_ONELINE:0:600}"
 
   # ===========================================================================
   # 后置 Job 1/2：同步 dev 到 main
