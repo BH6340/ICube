@@ -33,18 +33,21 @@ class NotificationViewSet(viewsets.GenericViewSet):
         )
 
         serializer = self.get_serializer(items, many=True)
+        # 统一包进 data 字段，与前端 res.data.items / res.data.total 的读取契约对齐
         return APIResponse(
-            items=serializer.data,
-            total=total,
-            page=page,
-            page_size=page_size,
+            data={
+                "items": serializer.data,
+                "total": total,
+                "page": page,
+                "page_size": page_size,
+            }
         )
 
     @action(detail=False, methods=["get"])
     def unread_count(self, request):
         """未读通知数"""
         count = NotificationService.get_unread_count(request.user.id)
-        return APIResponse(count=count)
+        return APIResponse(data={"count": count})
 
     @action(detail=False, methods=["post"])
     def mark_all_read(self, request):

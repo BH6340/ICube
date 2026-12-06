@@ -174,8 +174,8 @@ export const useNotificationStore = defineStore('notification', () => {
   const fetchUnreadCount = async () => {
     try {
       const res = await getUnreadCount()
-      if (res.code === 100) {
-        unreadCount.value = res.data.count
+      if (res?.code === 100) {
+        unreadCount.value = res?.data?.count ?? 0
       }
     } catch (err) {
       // 静默失败
@@ -190,10 +190,14 @@ export const useNotificationStore = defineStore('notification', () => {
     loading.value = true
     try {
       const res = await getNotificationList(params)
-      if (res.code === 100) {
-        list.value = res.data.items || res.data.results || res.data || []
-        total.value = res.data.total || res.data.count || 0
+      if (res?.code === 100) {
+        // 兼容分页结构：优先 items/results，兜底为空数组，避免读取 undefined 抛错
+        const data = res?.data || {}
+        list.value = data.items || data.results || []
+        total.value = data.total || data.count || 0
       }
+    } catch (err) {
+      // 静默失败，避免未捕获的 promise 异常打断页面
     } finally {
       loading.value = false
     }
