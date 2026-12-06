@@ -167,6 +167,7 @@
 - fix(notification): 修复 token 过期后 WebSocket 无法重连 (22dd36a)
 - fix(notification): 修复通知列表字段不匹配导致点击铃铛报错 (c24f695)
 - fix(ci): auto-deploy 改用 git diff 检测代码变更 (2386409)
+- fix(scripts): 修复备份提交失败并启用 WSL 定时任务 (ab2824f)
 
 
 ## docs - 文档
