@@ -542,21 +542,47 @@ jobs:
   #   auto-deploy 负责日常自动部署（auto-merge 已合并，仅部署）
   # 部署脚本 deploy_update.sh 内部已实现智能变更检测，只重建有改动的服务
   # ===========================================================================
+  detect-changes:
+    name: 检测代码变更
+    needs: auto-merge
+    # auto-merge 成功后，用 git diff 精确检测本次 push 是否含代码变更
+    # 不依赖 github.event.commits.modified（该字段在 push event 中常为空，导致 contains 检测失效）
+    if: needs.auto-merge.result == 'success' && !cancelled()
+    runs-on: ubuntu-latest
+    outputs:
+      has_code_change: ${{ steps.check.outputs.has_change }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: 检测代码变更
+        id: check
+        run: |
+          BEFORE="${{ github.event.before }}"
+          AFTER="${{ github.event.after }}"
+          if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]]; then
+            RANGE="HEAD~1..HEAD"
+          else
+            RANGE="${BEFORE}..${AFTER}"
+          fi
+          echo "对比范围: $RANGE"
+          CHANGED=$(git diff --name-only $RANGE | grep -E '^(cube_api/|cube_front/|fastapi/|nginx/|docker-compose\.yml|scripts/)' || true)
+          if [[ -n "$CHANGED" ]]; then
+            echo "✅ 检测到代码变更:"; echo "$CHANGED"
+            echo "has_change=true" >> $GITHUB_OUTPUT
+          else
+            echo "⏭️  无代码变更（纯文档/配置），跳过部署"
+            echo "has_change=false" >> $GITHUB_OUTPUT
+          fi
+
   auto-deploy:
     name: 自动部署（按需）
-    needs: auto-merge
-    # 仅当本次 push 含代码变更时才运行整个 job；纯文档变更直接 skipped，切断下游 sync-dev/changelog
-    # 用 job 级 if 而非步骤级判断，确保无变更时 job 状态为 skipped（而非 success），避免误触发后置 job
+    needs: [auto-merge, detect-changes]
+    # 仅当 detect-changes 判定有代码变更时才运行；无变更时整个 job skipped，切断下游 sync-dev/changelog
     if: |
-      needs.auto-merge.result == 'success' && !cancelled() &&
-      (
-        contains(toJSON(github.event.commits), '"cube_api/') ||
-        contains(toJSON(github.event.commits), '"cube_front/') ||
-        contains(toJSON(github.event.commits), '"fastapi/') ||
-        contains(toJSON(github.event.commits), '"nginx/') ||
-        contains(toJSON(github.event.commits), '"docker-compose.yml') ||
-        contains(toJSON(github.event.commits), '"scripts/')
-      )
+      needs.auto-merge.result == 'success' &&
+      needs.detect-changes.outputs.has_code_change == 'true' &&
+      !cancelled()
     runs-on: ubuntu-latest
     steps:
       - name: 变更检测结果
@@ -601,23 +627,6 @@ jobs:
           path: auto-deploy.log
           retention-days: 90
         continue-on-error: true
-
-  # ===========================================================================
-  # 临时诊断 Job：打印 github.event.commits，排查 auto-deploy 代码检测失效
-  # ===========================================================================
-  debug-event:
-    name: 诊断 event.commits
-    needs: auto-merge
-    if: needs.auto-merge.result == 'success' && !cancelled()
-    runs-on: ubuntu-latest
-    steps:
-      - name: 打印 commits 数据
-        run: |
-          JSON='${{ toJSON(github.event.commits) }}'
-          JSON_ONELINE=$(printf '%s' "$JSON" | tr -d '\n\r')
-          echo "::notice title=meta::event=${{ github.event_name }} forced=${{ github.event.forced }} len=${{ github.event.commits && github.event.commits.length || 0 }} before=${{ github.event.before }}"
-          echo "::notice title=contains::cube_api=${{ contains(toJSON(github.event.commits), '\"cube_api/') }} front=${{ contains(toJSON(github.event.commits), '\"cube_front/') }} scripts=${{ contains(toJSON(github.event.commits), '\"scripts/') }}"
-          echo "::notice title=json_head::${JSON_ONELINE:0:600}"
 
   # ===========================================================================
   # 后置 Job 1/2：同步 dev 到 main
