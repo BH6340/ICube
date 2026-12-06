@@ -166,6 +166,7 @@
 - fix(deploy): 修复部署后 Nginx DNS 缓存过时导致 502 (25051c3)
 - fix(notification): 修复 token 过期后 WebSocket 无法重连 (22dd36a)
 - fix(notification): 修复通知列表字段不匹配导致点击铃铛报错 (c24f695)
+- fix(ci): auto-deploy 改用 git diff 检测代码变更 (2386409)
 
 
 ## docs - 文档
@@ -226,6 +227,7 @@
 - docs: 新增 FastAPI 微服务相关文档及部署配置 (a801422)
 - docs: 新增通知系统、WebSocket 实时推送与 Celery 异步任务文档 (058149b)
 - docs: 更新修改日志，记录部署脚本增强改动 (a5ef1af)
+- docs: 更新修改日志并重新生成干净的 CHANGELOG (e235e74)
 
 
 ## refactor - 重构
@@ -283,6 +285,7 @@
 - ci(docker): 为 redis 容器添加时区配置 (ae02a19)
 - ci: 优化 CI 工作流的 dev 到 main 合并逻辑 (bc1cf3b)
 - ci: push dev 合并 main 后自动按需部署 (a31c00c)
+- ci(deploy): 改用 Cloudflare Tunnel 连接本地 WSL (4c2a4bb)
 
 
 ## build - 构建
@@ -384,5 +387,11 @@
 - chore(notifications): 添加 WebSocket query_string 调试日志 (ca96a83)
 - chore(notifications): 添加 WebSocket 认证失败调试日志 (4b065e1)
 - chore(deploy): 增强部署脚本，新增 celery/fastapi 支持与 nginx reload (258870e)
+- chore(ci): 临时加注释验证 auto-deploy 端到端部署 (54b9fad)
+- chore(ci): 加诊断 job 排查 auto-deploy 代码检测失效 (d857e46)
+- chore(ci): 诊断输出改用 notice annotation 以便读取 (8053e34)
+- chore(ci): 部署日志输出到 annotation 便于排查 (b7b567b)
+- chore(ci): 注释方糖通知并清理调试代码 (8403c86)
+- chore(ci): 临时探针验证隧道部署链路 (23da0a2)
 
 
