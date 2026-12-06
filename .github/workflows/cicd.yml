@@ -628,6 +628,14 @@ jobs:
           retention-days: 90
         continue-on-error: true
 
+      # 将部署日志输出到 annotation（公开可读，便于无 token 时排查失败原因）
+      - name: 输出部署日志到 annotation
+        if: always()
+        run: |
+          LOG_CONTENT=$(tail -c 45000 auto-deploy.log 2>/dev/null | tr '\n' ' ' | tr '\r' ' ')
+          echo "::error title=部署日志::${LOG_CONTENT}"
+        continue-on-error: true
+
   # ===========================================================================
   # 后置 Job 1/2：同步 dev 到 main
   # ===========================================================================
