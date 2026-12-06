@@ -119,13 +119,15 @@ bash scripts/server_backup.sh
 0 22 * * *
 ```
 
+> **WSL 环境**：WSL 无 systemd，cron 默认不随发行版启动。已在 `/etc/wsl.conf` 的 `[boot]` 配置 `command=service docker start; service cron start`，WSL 重启后自动恢复定时任务（修改该文件后需 `wsl --shutdown` 再进入才生效）。
+
 ### 2.5 备份保留策略
 
 | 备份类型 | 频率 | 保留天数 | 存储位置 |
 |---------|------|---------|---------|
 | MySQL 全量 | 每日 22:00 | 7 天 | Git 仓库（init_data.sql 历史版本）+ 服务器本地 |
-| Redis RDB | 每日 03:00 | 7 天 | `data/redis_backup/` |
-| Redis AOF | 每日 03:00 | 7 天 | `data/redis_backup/` |
+| Redis RDB | 每日 22:05 | 7 天 | `data/redis_backup/` |
+| Redis AOF | 每日 22:05 | 7 天 | `data/redis_backup/` |
 
 > **说明**：MySQL 备份通过 Git 管理，天然有版本历史；Redis 备份通过脚本自动清理 7 天前的文件。
 
@@ -376,10 +378,10 @@ Shell 包装器，供 crontab 调用：
 bash scripts/redis_backup.sh
 ```
 
-#### crontab 配置（每天凌晨 3 点）：
+#### crontab 配置（每天 22:05，与 MySQL 备份错开 5 分钟）：
 
 ```bash
-0 3 * * * /opt/icube/scripts/redis_backup.sh >> /opt/icube/logs/redis-backup-cron.log 2>&1
+5 22 * * * /home/bh/ICube/scripts/redis_backup.sh >> /home/bh/ICube/logs/redis-backup-cron.log 2>&1
 ```
 
 ### 4.4 备份保留策略
