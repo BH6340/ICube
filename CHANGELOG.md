@@ -168,6 +168,7 @@
 - fix(notification): 修复通知列表字段不匹配导致点击铃铛报错 (c24f695)
 - fix(ci): auto-deploy 改用 git diff 检测代码变更 (2386409)
 - fix(scripts): 修复备份提交失败并启用 WSL 定时任务 (ab2824f)
+- fix: 修复通知铃铛响应缺 data 字段致前端崩溃 (07a14e5)
 
 
 ## docs - 文档
