@@ -19,6 +19,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { refreshTokenApi } from '@/api/user'
+import { useNotificationStore } from '@/stores/notification'
 
 /**
  * 错误提示防抖缓存：key=消息内容，value=上次提示的时间戳
@@ -140,11 +141,15 @@ service.interceptors.response.use(
           // 通知所有排队的请求
           onRefreshed(newToken)
 
+          // 刷新 WebSocket 连接（用新 token 重连）
+          useNotificationStore().refreshConnection()
+
           // 用新 token 重试当前请求
           config.headers['Authorization'] = `Token ${newToken}`
           return service(config)
         } catch (refreshError) {
-          // 刷新失败，清登录态
+          // 刷新失败，清登录态并断开 WebSocket
+          useNotificationStore().disconnect()
           useUserStore().clearInfo()
           showErrorMsg('登录已失效，请重新登录')
           return Promise.reject(refreshError)

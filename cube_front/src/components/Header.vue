@@ -364,7 +364,7 @@ onMounted(async () => {
   loadCartCount()
   // 已登录用户建立通知 WebSocket 连接并获取未读数
   if (userStore.token) {
-    notificationStore.connect(userStore.token)
+    notificationStore.connect()
     notificationStore.fetchUnreadCount()
   }
 })

@@ -13,6 +13,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { getUnreadCount, getNotificationList, markAllRead, markNotificationRead } from '@/api/notifications'
+import { useUserStore } from '@/stores/user'
 
 export const useNotificationStore = defineStore('notification', () => {
   /** 未读通知数 */
@@ -31,6 +32,7 @@ export const useNotificationStore = defineStore('notification', () => {
   let reconnectTimer = null
   let reconnectDelay = 1000 // 初始重连延迟 1 秒
   const MAX_RECONNECT_DELAY = 30000 // 最大重连延迟 30 秒
+  let manuallyDisconnected = false // 是否手动断开（手动断开不自动重连）
 
   /**
    * 获取 WebSocket 连接地址
@@ -43,13 +45,22 @@ export const useNotificationStore = defineStore('notification', () => {
   }
 
   /**
-   * 建立 WebSocket 连接
-   * @param {string} token - JWT access token
+   * 获取当前最新 token（从 user store 读取，确保 token 刷新后使用新值）
    */
-  const connect = (token) => {
+  const getCurrentToken = () => {
+    return useUserStore().token || localStorage.getItem('token') || ''
+  }
+
+  /**
+   * 建立 WebSocket 连接
+   * 自动从 user store 读取最新 token，无需传入
+   */
+  const connect = () => {
+    const token = getCurrentToken()
     if (!token) return
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
 
+    manuallyDisconnected = false
     const url = `${getWsUrl()}?token=${token}`
     ws = new WebSocket(url)
 
@@ -77,12 +88,33 @@ export const useNotificationStore = defineStore('notification', () => {
     ws.onclose = () => {
       wsConnected.value = false
       stopHeartbeat()
-      scheduleReconnect(token)
+      if (!manuallyDisconnected) {
+        scheduleReconnect()
+      }
     }
 
     ws.onerror = () => {
       ws?.close()
     }
+  }
+
+  /**
+   * 刷新 WebSocket 连接（token 变更后调用，用新 token 重连）
+   */
+  const refreshConnection = () => {
+    if (!getCurrentToken()) return
+    // 先断开，但标记为非手动断开，让自动重连机制接管（会用新 token）
+    if (ws) {
+      ws.close()
+      ws = null
+    }
+    // 立即重连（用最新 token），不等 onclose 里的延迟重连
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    reconnectDelay = 1000
+    connect()
   }
 
   /**
@@ -109,19 +141,21 @@ export const useNotificationStore = defineStore('notification', () => {
 
   /**
    * 调度重连（指数退避）
+   * 每次重连都读取最新 token，避免 token 过期后无限重连失败
    */
-  const scheduleReconnect = (token) => {
+  const scheduleReconnect = () => {
     if (reconnectTimer) clearTimeout(reconnectTimer)
     reconnectTimer = setTimeout(() => {
       reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY)
-      connect(token)
+      connect()
     }, reconnectDelay)
   }
 
   /**
-   * 断开 WebSocket 连接
+   * 断开 WebSocket 连接（手动断开，不自动重连）
    */
   const disconnect = () => {
+    manuallyDisconnected = true
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
       reconnectTimer = null
@@ -207,6 +241,7 @@ export const useNotificationStore = defineStore('notification', () => {
     wsConnected,
     connect,
     disconnect,
+    refreshConnection,
     fetchUnreadCount,
     fetchList,
     markRead,
