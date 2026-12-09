@@ -33,6 +33,9 @@ export const useNotificationStore = defineStore('notification', () => {
   let reconnectDelay = 1000 // 初始重连延迟 1 秒
   const MAX_RECONNECT_DELAY = 30000 // 最大重连延迟 30 秒
   let manuallyDisconnected = false // 是否手动断开（手动断开不自动重连）
+  // 连接代号：每次建连递增。旧连接迟到的回调（onopen/onmessage/onclose）因代号不匹配被忽略，
+  // 避免刷新 token 主动重连时，旧连接的 onclose 误停新连接心跳、误置连接状态
+  let connectionId = 0
 
   /**
    * 获取 WebSocket 连接地址
@@ -52,6 +55,22 @@ export const useNotificationStore = defineStore('notification', () => {
   }
 
   /**
+   * 解析 JWT 的过期时间戳（毫秒），解析失败返回 0
+   */
+  const getTokenExpireAt = (token) => {
+    try {
+      const payload = token.split('.')[1]
+      if (!payload) return 0
+      const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+      const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+      const data = JSON.parse(atob(padded))
+      return typeof data.exp === 'number' ? data.exp * 1000 : 0
+    } catch (err) {
+      return 0
+    }
+  }
+
+  /**
    * 建立 WebSocket 连接
    * 自动从 user store 读取最新 token，无需传入
    */
@@ -60,17 +79,33 @@ export const useNotificationStore = defineStore('notification', () => {
     if (!token) return
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
 
-    manuallyDisconnected = false
-    const url = `${getWsUrl()}?token=${token}`
-    ws = new WebSocket(url)
+    // access token 已过期时，先用一次需鉴权的 HTTP 请求触发统一的 401 刷新流程；
+    // 刷新成功后响应拦截器会调用 refreshConnection() 用新 token 重连，
+    // 避免拿过期 token 反复建连被服务端 4001 拒绝
+    const expireAt = getTokenExpireAt(token)
+    if (expireAt && expireAt <= Date.now()) {
+      fetchUnreadCount()
+      return
+    }
 
-    ws.onopen = () => {
+    manuallyDisconnected = false
+    // 递增代号后，旧连接后续触发的任何回调都会因 id 不匹配被忽略
+    const id = ++connectionId
+    const url = `${getWsUrl()}?token=${token}`
+    const socket = new WebSocket(url)
+    ws = socket
+    // 清理可能残留的旧心跳，避免同一时段发出多个 ping
+    stopHeartbeat()
+
+    socket.onopen = () => {
+      if (id !== connectionId) return
       wsConnected.value = true
       reconnectDelay = 1000 // 连接成功，重置重连延迟
       startHeartbeat()
     }
 
-    ws.onmessage = (event) => {
+    socket.onmessage = (event) => {
+      if (id !== connectionId) return
       try {
         const data = JSON.parse(event.data)
         if (data.type === 'notification') {
@@ -85,16 +120,23 @@ export const useNotificationStore = defineStore('notification', () => {
       }
     }
 
-    ws.onclose = () => {
+    socket.onclose = (event) => {
+      if (id !== connectionId) return
       wsConnected.value = false
       stopHeartbeat()
+      // 4001：服务端认证失败（token 过期或已进入黑名单）。走一次 HTTP 鉴权：
+      // 过期会触发刷新并重连，被拉黑则刷新失败、由拦截器清登录态并断开
+      if (event?.code === 4001) {
+        fetchUnreadCount()
+      }
       if (!manuallyDisconnected) {
         scheduleReconnect()
       }
     }
 
-    ws.onerror = () => {
-      ws?.close()
+    socket.onerror = () => {
+      // 只关闭自身，避免旧连接报错时误关新连接
+      socket.close()
     }
   }
 
@@ -103,11 +145,10 @@ export const useNotificationStore = defineStore('notification', () => {
    */
   const refreshConnection = () => {
     if (!getCurrentToken()) return
-    // 先断开，但标记为非手动断开，让自动重连机制接管（会用新 token）
-    if (ws) {
-      ws.close()
-      ws = null
-    }
+    const oldSocket = ws
+    ws = null
+    // 先关闭旧连接：connect() 会递增代号，旧连接迟到的 onclose 不再影响新连接
+    if (oldSocket) oldSocket.close()
     // 立即重连（用最新 token），不等 onclose 里的延迟重连
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
@@ -141,7 +182,7 @@ export const useNotificationStore = defineStore('notification', () => {
 
   /**
    * 调度重连（指数退避）
-   * 每次重连都读取最新 token，避免 token 过期后无限重连失败
+   * connect() 会检查 token 有效期，过期时先走 HTTP 刷新流程再建连
    */
   const scheduleReconnect = () => {
     if (reconnectTimer) clearTimeout(reconnectTimer)
@@ -156,6 +197,8 @@ export const useNotificationStore = defineStore('notification', () => {
    */
   const disconnect = () => {
     manuallyDisconnected = true
+    // 使当前连接的回调失效，防止关闭后 onclose 再触发重连
+    connectionId += 1
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
       reconnectTimer = null

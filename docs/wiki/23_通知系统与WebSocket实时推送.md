@@ -116,26 +116,33 @@ application = ProtocolTypeRouter(
 
 ### 23.3.2 Consumer 设计
 
-[NotificationConsumer](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/notifications/consumers.py#L34-L96) 继承自 `AsyncJsonWebsocketConsumer`，全异步实现。
+[NotificationConsumer](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/notifications/consumers.py#L39-L127) 继承自 `AsyncJsonWebsocketConsumer`，全异步实现。
 
-**认证方式**（双重兜底）：
+**认证方式**：从 URL query 参数 `token` 中解析 JWT AccessToken 获取用户，与 HTTP 认证保持一致地校验签名、过期时间、Redis 黑名单（登出后立即失效）和用户 `is_active` 状态。
 
-1. **优先**：`AuthMiddlewareStack` 从 session/cookie 中获取用户（浏览器同源场景）
-2. **兜底**：从 URL query 参数 `token` 中解析 JWT AccessToken 获取用户（App / 跨域场景）
-
-若两者均失败，返回关闭码 `4001` 并断开连接。
+认证失败时**先 accept 再以 4001 关闭**：握手阶段直接 close 会被 ASGI 服务器转成 HTTP 403，客户端只能看到 1006，拿不到明确关闭码。
 
 **连接流程**：
 
 ```
 connect()
-  ├─ 从 scope 获取 user（AuthMiddlewareStack）
-  ├─ 若未认证 → 尝试从 query token 解析（_get_user_from_query_token）
-  ├─ 仍未认证 → close(code=4001)
+  ├─ 从 query token 解析用户（_get_user_from_query_token）
+  ├─ 校验签名 / 过期时间 / 黑名单 / is_active
+  ├─ 未通过 → accept() 后 close(code=4001)
   ├─ 构造 group_name = f"user_{user_id}_notifications"
   ├─ channel_layer.group_add(group_name, channel_name)
   └─ accept()
 ```
+
+**关闭码约定**：
+
+| 关闭码 | 含义 |
+| ------ | ---- |
+| 4000 | 连接建立过程异常 |
+| 4001 | 认证失败（token 无效 / 过期 / 进入黑名单 / 用户被禁用） |
+| 4002 | 服务端主动断开（登出时通过 channel layer 发送 `force_disconnect`） |
+
+**登出主动断开**：`logout` 接口在拉黑 token 后，向 `user_{user_id}_notifications` 分组发送 `force_disconnect` 消息，Consumer 收到后以 4002 关闭连接，不依赖前端主动关闭。
 
 **分组命名规则**：`user_{user_id}_notifications`，每个用户一个独立的 channel group。
 
@@ -298,7 +305,8 @@ send_notification_task()
 
 | 方法 | 说明 |
 | ---- | ---- |
-| `connect(token)` | 建立 WebSocket 连接 |
+| `connect()` | 建立 WebSocket 连接（自动读取最新 token） |
+| `refreshConnection()` | token 刷新后断开旧连接并用新 token 重连 |
 | `disconnect()` | 断开连接并清理定时器 |
 | `fetchUnreadCount()` | 拉取未读通知数 |
 | `fetchList(params)` | 加载通知列表 |
@@ -310,6 +318,7 @@ send_notification_task()
 - 登录后自动调用 `connect()`，退出登录调用 `disconnect()`
 - 收到新通知时自动 `unreadCount + 1` 并 `unshift` 到列表头部
 - 标记已读操作乐观更新本地状态，无需重新拉取
+- 每次建连递增 `connectionId`，旧连接迟到的 `onopen`/`onmessage`/`onclose` 因代号不匹配被忽略，避免刷新后重连时旧回调误停新连接心跳
 
 ### 23.6.3 WebSocket 连接管理
 
@@ -320,7 +329,18 @@ ws(s)://host/ws/notifications/?token={jwt_access_token}
 ```
 
 - 自动根据当前页面协议切换 `ws://` / `wss://`
-- Token 通过 query 参数传递（见 [getWsUrl()](file:///e:/BH/PyStudy/ICube/cube_front/src/stores/notification.js#L39-L43)）
+- Token 通过 query 参数传递（见 [getWsUrl()](file:///e:/BH/PyStudy/ICube/cube_front/src/stores/notification.js#L46-L50)）
+
+**建连前的 Token 校验**：
+
+- 解析 AccessToken 的 `exp`，若已过期则不直接建连
+- 改为调用一次 `fetchUnreadCount()` 触发统一的 401 刷新流程，刷新成功后响应拦截器调用 `refreshConnection()` 用新 token 重连
+- 避免拿过期 token 反复建连被服务端 4001 拒绝
+
+**收到 4001 关闭码**：
+
+- 先调用 `fetchUnreadCount()` 走一次 HTTP 鉴权
+- token 过期 → 自动刷新并重连；token 被拉黑 → 刷新失败，由拦截器清登录态并断开
 
 **自动重连（指数退避）**：
 
@@ -328,13 +348,13 @@ ws(s)://host/ws/notifications/?token={jwt_access_token}
 - 每次失败延迟翻倍：1s → 2s → 4s → 8s → ...
 - 最大延迟：30000ms（30 秒）
 - 连接成功后重置延迟为初始值
-- 实现见 [scheduleReconnect()](file:///e:/BH/PyStudy/ICube/cube_front/src/stores/notification.js#L113-L119)
+- 实现见 [scheduleReconnect()](file:///e:/BH/PyStudy/ICube/cube_front/src/stores/notification.js#L189-L197)
 
 **心跳保活**：
 
 - 每 30 秒发送一次 `ping`
 - 连接断开时停止心跳
-- 实现见 [startHeartbeat()](file:///e:/BH/PyStudy/ICube/cube_front/src/stores/notification.js#L91-L98)
+- 实现见 [startHeartbeat()](file:///e:/BH/PyStudy/ICube/cube_front/src/stores/notification.js#L166-L173)
 
 ## 23.7 部署与配置
 

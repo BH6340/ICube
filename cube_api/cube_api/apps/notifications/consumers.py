@@ -5,8 +5,9 @@
 新通知生成时实时推送给对应用户。
 
 认证方式：
-    - 优先从 URL query 参数获取 token（ws://xxx/ws/notifications/?token=xxx）
-    - 其次从 cookie 获取 session（浏览器同源场景）
+    - 从 URL query 参数获取 token（ws://xxx/ws/notifications/?token=xxx）
+    - 校验签名、过期时间、黑名单（登出后立即失效）和用户状态
+    - 认证失败时先 accept 再以 4001 关闭，客户端可拿到明确关闭码
 
 推送格式：
     {
@@ -25,6 +26,7 @@
 from contextlib import suppress
 from urllib.parse import parse_qs
 
+from apps.accounts.services import JWTCacheService
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.contrib.auth import get_user_model
@@ -40,24 +42,21 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
         """建立连接，验证用户身份
 
-        认证方式：从 URL query 参数获取 JWT token
+        认证方式：从 URL query 参数获取 JWT token。
+        认证失败时先 accept 再以 4001 关闭：握手阶段直接 close 会被 ASGI 服务器
+        转成 HTTP 403，客户端只能看到 1006，拿不到明确的失败原因。
         """
+        self.user = await self._get_user_from_query_token()
+
+        if not self.user or not self.user.is_authenticated:
+            logger.warning("通知 WebSocket 认证失败: 无效或已失效 token")
+            await self.accept()
+            await self.close(code=4001)
+            return
+
+        self.group_name = f"user_{self.user.id}_notifications"
+
         try:
-            qs = self.scope.get("query_string", b"")
-            logger.error(
-                "DEBUG query_string: type={}, repr={}",
-                type(qs).__name__,
-                repr(qs)[:300],
-            )
-            self.user = await self._get_user_from_query_token()
-
-            if not self.user or not self.user.is_authenticated:
-                logger.warning("通知 WebSocket 认证失败: 无效 token")
-                await self.close(code=4001)
-                return
-
-            self.group_name = f"user_{self.user.id}_notifications"
-
             await self.channel_layer.group_add(self.group_name, self.channel_name)
             await self.accept()
             logger.info("通知 WebSocket 连接建立: user_id={}", self.user.id)
@@ -90,9 +89,16 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
             }
         )
 
+    async def force_disconnect(self, event):
+        """服务端主动断开连接（如用户登出），携带关闭码"""
+        await self.close(code=event.get("code", 4002))
+
     @database_sync_to_async
     def _get_user_from_query_token(self):
-        """从 URL query 参数的 token 中获取用户"""
+        """从 URL query 参数的 token 中获取用户
+
+        与 HTTP 认证保持一致：校验签名、过期时间、黑名单和用户状态。
+        """
         query_string = self.scope.get("query_string", b"")
         # 兼容 bytes 和 tuple 两种格式（不同 ASGI 服务器实现差异）
         if isinstance(query_string, (list, tuple)):
@@ -108,10 +114,15 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
 
         try:
             token = AccessToken(token_value)
-            user_id = token["user_id"]
-            user = User.objects.get(id=user_id)
-            logger.info("DEBUG WS 认证成功: user_id={}", user_id)
+            # 登出后 access token 进入黑名单，已失效的 token 不允许再建立连接
+            if JWTCacheService.is_blacklisted(token.get("jti")):
+                logger.warning("通知 WebSocket 认证失败: token 已进入黑名单")
+                return None
+            user = User.objects.get(id=token["user_id"])
+            if not user.is_active:
+                logger.warning("通知 WebSocket 认证失败: 用户已禁用, user_id={}", user.id)
+                return None
             return user
-        except Exception as e:
-            logger.error("DEBUG WS 认证失败: error={}, error_type={}", e, type(e).__name__)
+        except Exception as exc:
+            logger.warning("通知 WebSocket 认证失败: exception_type={}", type(exc).__name__)
             return None

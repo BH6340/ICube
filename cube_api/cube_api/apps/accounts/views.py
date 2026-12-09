@@ -16,6 +16,10 @@
     - 关注操作同时更新数据库和 Redis 缓存
 """
 
+from contextlib import suppress
+
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from django.contrib.auth import authenticate
 from django.db.models import Case, IntegerField, Value, When
 from drf_spectacular.utils import OpenApiRequest, OpenApiResponse, extend_schema
@@ -457,6 +461,15 @@ class AuthViewSet(viewsets.GenericViewSet):
         from django.core.cache import cache
 
         cache.delete(f"user_instance_cache_{request.user.id}")
+
+        # 主动断开该用户已建立的通知 WebSocket 连接，不依赖前端自觉关闭
+        with suppress(Exception):
+            channel_layer = get_channel_layer()
+            if channel_layer is not None:
+                async_to_sync(channel_layer.group_send)(
+                    f"user_{request.user.id}_notifications",
+                    {"type": "force_disconnect", "code": 4002},
+                )
 
         return APIResponse(msg="退出登录成功")
 
