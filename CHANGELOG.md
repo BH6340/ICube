@@ -94,6 +94,7 @@
 - feat(cube_front): 新增通知铃铛组件与 WebSocket 实时推送 (3723a7b)
 - feat(formula): 公式库新增紧凑视图模式 (81cc07d)
 - feat(shop): 新增支付宝交易状态同步接口修复支付状态不同步问题 (8f5a1ee)
+- feat(shop): 新增履约售后模型与订单状态机 (3bf4962)
 
 
 ## fix - 修复
