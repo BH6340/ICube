@@ -119,10 +119,12 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { CircleCheck, CircleClose, CreditCard, Loading } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getOrderDetail, payOrder } from '@/api/shop'
+import { getOrderDetail, payOrder, syncOrder } from '@/api/shop'
+import { useCartRefresh } from '@/stores/cart'
 
 const route = useRoute()
 const router = useRouter()
+const { bumpCartVersion } = useCartRefresh()
 const order = ref(null)
 const payUrl = ref(null)
 const payLoading = ref(false)
@@ -146,21 +148,34 @@ const goToPayPage = () => {
   if (payUrl.value) window.open(payUrl.value, '_blank')
 }
 
-const checkOrderStatus = async () => {
+/**
+ * 主动同步支付宝交易状态
+ *
+ * 优先使用交易查询确认支付结果，避免异步回调延迟或无法回调（本地开发）时一直显示待付款。
+ * 查询失败时静默处理，由轮询或异步回调兜底。
+ */
+const syncOrderStatus = async () => {
   if (!order.value) return
   try {
-    const res = await getOrderDetail(order.value.order_no)
+    const res = await syncOrder(order.value.id)
     if (res.code === 100) {
       order.value = res.data
       if (order.value.status === 'paid') {
         stopPolling()
+        bumpCartVersion()
         ElMessage.success('支付成功')
-      } else if (order.value.status === 'pending') {
-        ElMessage.info('订单仍在等待付款')
       }
     }
   } catch (error) {
-    ElMessage.error('刷新失败')
+    // 交易查询失败（如支付宝侧暂未生成交易）时保持轮询
+  }
+}
+
+const checkOrderStatus = async () => {
+  if (!order.value) return
+  await syncOrderStatus()
+  if (order.value.status === 'pending') {
+    ElMessage.info('订单仍在等待付款')
   }
 }
 
@@ -177,6 +192,7 @@ const startPolling = () => {
         order.value = res.data
         if (order.value.status === 'paid') {
           stopPolling()
+          bumpCartVersion()
           ElMessage.success('支付成功')
         }
       }
@@ -228,9 +244,12 @@ const loadOrder = async () => {
       if (order.value.status === 'paid' || order.value.status === 'cancelled') return
 
       if (route.query.out_trade_no) {
-        // 支付宝回调回来的，只轮询不重复发起支付
-        ElMessage.info('支付完成，等待确认...')
-        startPolling()
+        // 支付宝同步跳回：先主动查询交易状态，未确认时再轮询等待异步回调
+        await syncOrderStatus()
+        if (order.value.status === 'pending') {
+          ElMessage.info('支付完成，等待确认...')
+          startPolling()
+        }
       } else {
         handlePay()
       }

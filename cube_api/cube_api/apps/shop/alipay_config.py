@@ -22,8 +22,26 @@ from loguru import logger
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 _DEBUG = os.getenv("ALIPAY_DEBUG", "True").lower() == "true"
-_SCHEME = os.getenv("ALIPAY_SCHEME") or ("http" if _DEBUG else "https")
-_SERVER_HOST = os.getenv("SERVER_HOST", "localhost")
+
+
+def _build_base_url():
+    """
+    构造支付宝回调的基础地址
+
+    兼容两种配置写法，避免拼接出重复协议的错误地址：
+        - SERVER_HOST 只填域名/IP（推荐），协议由 ALIPAY_SCHEME 决定
+        - SERVER_HOST 直接带协议（如 http://localhost），此时忽略 ALIPAY_SCHEME
+    """
+    server_host = os.getenv("SERVER_HOST", "localhost").strip().rstrip("/")
+    if "://" in server_host:
+        return server_host
+    scheme_env = (os.getenv("ALIPAY_SCHEME") or "").strip()
+    scheme = scheme_env.split("://")[0] if "://" in scheme_env else (scheme_env or ("http" if _DEBUG else "https"))
+    return f"{scheme}://{server_host}"
+
+
+# 回调基础地址（含协议），notify/return 均基于它拼接
+_BASE_URL = _build_base_url()
 
 ALIPAY_CONFIG = {
     # 应用 ID：支付宝开放平台创建的应用唯一标识
@@ -33,9 +51,9 @@ ALIPAY_CONFIG = {
     # 支付宝公钥路径：用于验证支付宝返回数据的签名，由支付宝生成
     "alipay_public_key_path": os.path.join(BASE_DIR, "keys", "alipay_public_key.pem"),
     # 异步回调地址：支付宝支付成功后主动通知的接口，必须是公网可访问的 POST 接口
-    "notify_url": f"{_SCHEME}://{_SERVER_HOST}/api/shop/orders/notify/",
+    "notify_url": f"{_BASE_URL}/api/shop/orders/notify/",
     # 同步回调地址前缀：用户支付完成后跳转的页面地址
-    "return_url_prefix": f"{_SCHEME}://{_SERVER_HOST}/shop/pay",
+    "return_url_prefix": f"{_BASE_URL}/shop/pay",
     # 调试模式：True 表示使用沙箱环境，生产环境通过 ALIPAY_DEBUG=False 切换
     "debug": _DEBUG,
 }
@@ -208,6 +226,33 @@ def get_alipay_client():
     )
 
     return alipay
+
+
+def query_alipay_trade(order_no):
+    """
+    主动查询支付宝交易状态
+
+    用于用户从支付宝同步跳转回来时立即确认支付结果，
+    不依赖异步回调（本地开发环境支付宝无法回调 localhost）。
+
+    Args:
+        order_no: 商户订单号
+
+    Returns:
+        dict | None: 支付宝返回结果，失败返回 None
+    """
+    alipay = get_alipay_client()
+    if not alipay:
+        return None
+    try:
+        result = alipay.api_alipay_trade_query(out_trade_no=order_no)
+        logger.info(
+            f"支付宝交易查询 - 订单 {order_no}: code={result.get('code')}, status={result.get('trade_status')}"
+        )
+        return result
+    except Exception as e:
+        logger.error(f"支付宝交易查询异常 - 订单 {order_no}: {e}")
+        return None
 
 
 def generate_alipay_url(order_no, total_amount, subject, return_url=None):

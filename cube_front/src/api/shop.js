@@ -182,6 +182,21 @@ export const payOrder = (id) => {
 }
 
 /**
+ * 同步支付宝交易状态
+ *
+ * 从支付宝页面跳回后主动查询交易状态并落库，不依赖异步回调。
+ *
+ * @param {number} id - 订单 ID
+ * @returns {Promise<Object>} 响应数据，包含同步后的订单信息
+ */
+export const syncOrder = (id) => {
+  return request({
+    url: `/api/shop/orders/${id}/sync/`,
+    method: 'post',
+  })
+}
+
+/**
  * 取消订单
  *
  * 仅待付款和已付款状态的订单可取消，取消后库存回滚。

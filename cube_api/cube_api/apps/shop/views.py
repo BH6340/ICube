@@ -29,7 +29,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from utils.common_response import APIResponse
 
-from .alipay_config import ALIPAY_CONFIG, generate_alipay_url, verify_alipay_notify
+from .alipay_config import ALIPAY_CONFIG, generate_alipay_url, query_alipay_trade, verify_alipay_notify
 from .models import Address, Cart, Order, OrderItem, Product, ProductCategory
 from .serializers import (
     AddressSerializer,
@@ -345,6 +345,38 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         logger.warning(f"支付宝支付失败 - 订单 {order.order_no}: SDK 初始化异常, return_url 或 notify_url 不可用")
         return APIResponse(code=503, msg="支付宝支付接口配置异常，请稍后重试")
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def sync(self, request, pk=None):
+        """
+        同步支付宝交易状态
+
+        用户从支付宝页面跳回后调用：主动查询支付宝交易状态并落库，
+        不依赖异步回调（本地开发环境支付宝无法回调 localhost）。
+        """
+        order = self.get_object()
+        if order.status != "pending":
+            return APIResponse(data=OrderSerializer(order).data, msg="订单状态无需同步")
+
+        result = query_alipay_trade(order.order_no)
+        if not result or result.get("code") != "10000":
+            return APIResponse(code=502, msg="支付宝交易查询失败", data=OrderSerializer(order).data)
+
+        total_amount = result.get("total_amount")
+        if total_amount is not None and Decimal(total_amount) != order.total_amount:
+            logger.warning(
+                f"支付宝交易查询金额不匹配: 查询={total_amount}, 订单={order.total_amount}, 订单号={order.order_no}"
+            )
+            return APIResponse(code=400, msg="订单金额不匹配")
+
+        if result.get("trade_status") in ("TRADE_SUCCESS", "TRADE_FINISHED"):
+            order.status = "paid"
+            order.paid_at = timezone.now()
+            order.save()
+            logger.info(f"订单 {order.order_no} 已通过交易查询标记为已支付")
+
+        return APIResponse(data=OrderSerializer(order).data, msg="同步成功")
 
     @transaction.atomic
     def cancel(self, request, pk=None):

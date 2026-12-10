@@ -167,9 +167,11 @@ import { ElMessage } from 'element-plus'
 import { ShoppingBag } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getCart, createOrder, getAddresses } from '@/api/shop'
+import { useCartRefresh } from '@/stores/cart'
 
 const route = useRoute()
 const router = useRouter()
+const { bumpCartVersion } = useCartRefresh()
 const cartList = ref([])
 const addresses = ref([])
 const selectedAddressId = ref(null)
@@ -232,6 +234,8 @@ const handleSubmit = async () => {
     })
     if (res.code === 100) {
       ElMessage.success('下单成功')
+      // 下单后后端已清空对应购物车记录，刷新角标避免红点残留
+      bumpCartVersion()
       router.push(`/shop/pay/${res.data.order_no}`)
     }
   } catch (error) {
