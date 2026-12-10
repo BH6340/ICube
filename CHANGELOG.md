@@ -169,6 +169,7 @@
 - fix(ci): auto-deploy 改用 git diff 检测代码变更 (2386409)
 - fix(scripts): 修复备份提交失败并启用 WSL 定时任务 (ab2824f)
 - fix: 修复通知铃铛响应缺 data 字段致前端崩溃 (07a14e5)
+- fix(notifications): 修复通知 WebSocket 与 token 刷新的时序问题 (88c906a)
 
 
 ## docs - 文档
@@ -231,6 +232,7 @@
 - docs: 更新修改日志，记录部署脚本增强改动 (a5ef1af)
 - docs: 更新修改日志并重新生成干净的 CHANGELOG (e235e74)
 - docs: 记录 Cloudflare Tunnel 部署改造 (5ecfe5f)
+- docs: 同步通知接口契约与 WSL 部署备份文档 (517a4ab)
 
 
 ## refactor - 重构
