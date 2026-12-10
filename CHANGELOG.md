@@ -92,6 +92,7 @@
 - feat(notifications): 新增通知系统基础功能 (e8e38ce)
 - feat(notifications): 新增 WebSocket 实时通知推送 (4eaf1f1)
 - feat(cube_front): 新增通知铃铛组件与 WebSocket 实时推送 (3723a7b)
+- feat(formula): 公式库新增紧凑视图模式 (81cc07d)
 
 
 ## fix - 修复
@@ -233,6 +234,7 @@
 - docs: 更新修改日志并重新生成干净的 CHANGELOG (e235e74)
 - docs: 记录 Cloudflare Tunnel 部署改造 (5ecfe5f)
 - docs: 同步通知接口契约与 WSL 部署备份文档 (517a4ab)
+- docs: 更新 WSL 环境配置相关文档 (969f9ed)
 
 
 ## refactor - 重构
