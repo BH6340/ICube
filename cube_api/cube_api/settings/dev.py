@@ -15,7 +15,7 @@
     9. 静态文件与媒体文件配置
     10. DRF 配置（REST_FRAMEWORK）
     11. 邮件 SMTP 配置
-    12. 业务配置（论坛模块）
+    12. 业务配置（论坛、商城模块）
     13. JWT 配置（SIMPLE_JWT）
     14. OpenAPI 文档配置（SPECTACULAR_SETTINGS）
     15. 日志配置（LOGGING）
@@ -428,6 +428,16 @@ FORUM_CONFIG = {
     "MAX_FILE_SIZE": 5 * 1024 * 1024,  # 最大文件大小（5 MB）
     "ALLOWED_FILE_EXTENSIONS": [".md"],  # 允许的文件扩展名
 }
+
+# 商城模块配置：履约与售后全流程的时间参数，均支持环境变量覆盖
+# 演示环境可将 SHOP_AUTO_SHIP_MINUTES 调小、物流节点压缩到几分钟内走完
+SHOP_AUTO_SHIP_MINUTES = int(os.getenv("SHOP_AUTO_SHIP_MINUTES", "5"))  # 支付后自动发货延迟
+SHOP_LOGISTICS_TIMELINE = [
+    int(node) for node in os.getenv("SHOP_LOGISTICS_TIMELINE", "0,30,120,180").split(",") if node.strip()
+]  # 发货后物流轨迹节点（分钟）
+SHOP_AUTO_CONFIRM_HOURS = int(os.getenv("SHOP_AUTO_CONFIRM_HOURS", "24"))  # 发货后自动确认收货时长
+SHOP_AUTO_CLOSE_MINUTES = int(os.getenv("SHOP_AUTO_CLOSE_MINUTES", "30"))  # 待支付订单自动关闭时长
+SHOP_MAX_REVIEW_IMAGES = int(os.getenv("SHOP_MAX_REVIEW_IMAGES", "9"))  # 单条评价最多图片数
 
 # ==================== JWT 配置 ====================
 
