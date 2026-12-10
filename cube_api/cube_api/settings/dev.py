@@ -177,10 +177,10 @@ WSGI_APPLICATION = "cube_api.wsgi.application"
 
 # ==================== 数据库配置 ====================
 
-# 优先读取环境变量，未配置时使用本地开发默认值
-DB_NAME = os.getenv("DB_NAME", "icube")  # 数据库名称
+# 优先读取环境变量，未配置时使用与 docker-compose 一致的本地开发默认值
+DB_NAME = os.getenv("DB_NAME", "icube_db")  # 数据库名称
 DB_USER = os.getenv("DB_USER", "icube_api")  # 数据库用户名
-DB_PASSWORD = os.getenv("DB_PASSWORD", "icube123?")  # 数据库密码
+DB_PASSWORD = os.getenv("DB_PASSWORD", "icube123")  # 数据库密码
 DB_HOST = os.getenv("DB_HOST", "localhost")  # 数据库主机
 DB_PORT = os.getenv("DB_PORT", "3306")  # 数据库端口
 

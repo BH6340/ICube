@@ -85,6 +85,21 @@
           <div class="toolbar">
             <span class="result-count">共 {{ total }} 个公式</span>
             <div class="toolbar-right">
+              <el-radio-group
+                v-model="viewMode"
+                size="small"
+                class="view-mode-switch"
+                @change="handleViewModeChange"
+              >
+                <el-radio-button value="card">
+                  <el-icon><Grid /></el-icon>
+                  <span class="mode-text">卡片</span>
+                </el-radio-button>
+                <el-radio-button value="compact">
+                  <el-icon><Menu /></el-icon>
+                  <span class="mode-text">紧凑</span>
+                </el-radio-button>
+              </el-radio-group>
               <el-button type="primary" size="small" @click="showEditor = true">
                 上传公式
               </el-button>
@@ -102,7 +117,7 @@
             </div>
           </div>
 
-          <div class="formula-grid">
+          <div v-if="viewMode === 'card'" class="formula-grid">
             <el-card
               v-for="formula in formulaList"
               :key="formula.id"
@@ -165,6 +180,46 @@
                     {{ isCollected(formula.id) ? '已收藏' : '收藏' }}
                   </el-button>
                 </div>
+              </div>
+            </el-card>
+          </div>
+
+          <div v-else class="formula-grid compact">
+            <!-- 紧凑模式：仅缩略图 + 公式记号，名称作为悬停提示 -->
+            <el-card
+              v-for="formula in formulaList"
+              :key="formula.id"
+              class="compact-card"
+              shadow="hover"
+              :title="formula.name"
+              @click="handleFormulaClick(formula)"
+            >
+              <div class="compact-thumbnail">
+                <img
+                  v-if="formula.thumbnail"
+                  :src="formula.thumbnail"
+                  :alt="formula.name"
+                  loading="lazy"
+                />
+                <el-icon v-else size="28" color="#ccc">
+                  <Picture />
+                </el-icon>
+                <span
+                  class="difficulty-dot"
+                  :class="`difficulty-${formula.difficulty}`"
+                ></span>
+                <el-button
+                  class="compact-collect"
+                  circle
+                  size="small"
+                  :class="{ collected: isCollected(formula.id) }"
+                  @click.stop="toggleCollection(formula)"
+                >
+                  <el-icon><Star /></el-icon>
+                </el-button>
+              </div>
+              <div class="compact-notation" :title="formula.notation">
+                <span>{{ formula.notation }}</span>
               </div>
             </el-card>
           </div>
@@ -294,24 +349,32 @@
         </el-row>
       </div>
       <template #footer>
-        <div
-          v-if="selectedFormula && isFormulaAuthor(selectedFormula)"
-          style="text-align: left; flex: 1"
-        >
+        <div v-if="selectedFormula" style="text-align: left; flex: 1">
           <el-button
             type="primary"
+            link
             size="small"
-            @click="handleEditFormula(selectedFormula)"
-            icon="Edit"
-            >编辑</el-button
+            :class="{ collected: isCollected(selectedFormula.id) }"
+            @click="toggleCollection(selectedFormula)"
           >
-          <el-button
-            type="danger"
-            size="small"
-            @click="handleDeleteFormula(selectedFormula)"
-            icon="Delete"
-            >删除</el-button
-          >
+            {{ isCollected(selectedFormula.id) ? '已收藏' : '收藏' }}
+          </el-button>
+          <template v-if="isFormulaAuthor(selectedFormula)">
+            <el-button
+              type="primary"
+              size="small"
+              @click="handleEditFormula(selectedFormula)"
+              icon="Edit"
+              >编辑</el-button
+            >
+            <el-button
+              type="danger"
+              size="small"
+              @click="handleDeleteFormula(selectedFormula)"
+              icon="Delete"
+              >删除</el-button
+            >
+          </template>
         </div>
         <el-button @click="showDetailDialog = false">关闭</el-button>
       </template>
@@ -347,7 +410,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Picture, Star, Filter } from '@element-plus/icons-vue'
+import { Picture, Star, Filter, Grid, Menu } from '@element-plus/icons-vue'
 import {
   getFormulaCategories,
   getFormulaList,
@@ -369,7 +432,10 @@ const categoryTree = ref([]) // 分类树（树形结构）
 const formulaList = ref([]) // 公式列表
 const total = ref(0) // 公式总数
 const currentPage = ref(1) // 当前页码
-const pageSize = ref(12) // 每页数量
+// 视图模式：card 卡片（完整信息）/ compact 紧凑（缩略图 + 公式记号）
+const viewMode = ref(localStorage.getItem('formula_view_mode') || 'card')
+// 每页数量随视图模式变化，紧凑模式同屏显示更多公式
+const pageSize = computed(() => (viewMode.value === 'compact' ? 36 : 12))
 const selectedCategory = ref(null) // 选中的分类 ID
 const selectedDifficulties = ref([]) // 选中的难度级别
 const searchKeyword = ref('') // 搜索关键词
@@ -458,6 +524,12 @@ const handleSearch = () => {
   loadFormulas()
 }
 const handleSortChange = () => {
+  currentPage.value = 1
+  loadFormulas()
+}
+// 切换视图模式：记住偏好，回到第一页并按新的每页数量重新加载
+const handleViewModeChange = () => {
+  localStorage.setItem('formula_view_mode', viewMode.value)
   currentPage.value = 1
   loadFormulas()
 }
@@ -742,6 +814,121 @@ onUnmounted(() => {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
 
+/* 视图切换：卡片 / 紧凑 */
+.view-mode-switch {
+  margin-right: 10px;
+}
+
+.view-mode-switch .el-icon {
+  vertical-align: -2px;
+}
+
+.view-mode-switch .mode-text {
+  margin-left: 3px;
+}
+
+/* 紧凑模式：仅缩略图 + 公式记号，同屏展示更多公式 */
+.formula-grid.compact {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 12px;
+}
+
+.compact-card {
+  cursor: pointer;
+  border-radius: 8px;
+  transition: all 0.3s;
+}
+
+.compact-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+
+.compact-card :deep(.el-card__body) {
+  padding: 8px;
+}
+
+.compact-thumbnail {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #f5f7fa;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.compact-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.difficulty-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.difficulty-1 {
+  background: #67c23a;
+}
+
+.difficulty-2 {
+  background: #e6a23c;
+}
+
+.difficulty-3 {
+  background: #f56c6c;
+}
+
+/* 紧凑卡片收藏按钮：悬浮在缩略图右下角，不占额外高度 */
+.compact-collect {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  color: #909399;
+}
+
+.compact-collect.collected {
+  color: #e6a23c;
+}
+
+.compact-notation {
+  margin-top: 6px;
+  /* 固定两行高度：单行时垂直居中，两行放不下时截断 */
+  height: 2.6em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.3;
+  color: #e6a23c;
+  text-align: center;
+  overflow: hidden;
+}
+
+.compact-notation span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .formula-header {
   display: flex;
   justify-content: space-between;
@@ -1002,6 +1189,30 @@ onUnmounted(() => {
   .formula-grid {
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     gap: 10px;
+  }
+
+  /* 紧凑模式：手机每行约 3 个 */
+  .formula-grid.compact {
+    grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+    gap: 8px;
+  }
+
+  .compact-notation {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  /* 视图切换在手机上只显示图标，节省工具栏空间 */
+  .view-mode-switch {
+    margin-right: 0;
+  }
+
+  .view-mode-switch .mode-text {
+    display: none;
+  }
+
+  .view-mode-switch :deep(.el-radio-button__inner) {
+    padding: 5px 8px;
   }
 
   .formula-card :deep(.el-card__body) {
