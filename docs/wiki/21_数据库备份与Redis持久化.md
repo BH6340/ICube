@@ -119,7 +119,7 @@ bash scripts/server_backup.sh
 0 22 * * *
 ```
 
-> **WSL 环境**：WSL 无 systemd，cron 默认不随发行版启动。已在 `/etc/wsl.conf` 的 `[boot]` 配置 `command=service docker start; service cron start`，WSL 重启后自动恢复定时任务（修改该文件后需 `wsl --shutdown` 再进入才生效）。
+> **WSL 环境**：WSL 无 systemd，cron、docker、sshd 默认不随发行版启动。已在 `/etc/wsl.conf` 的 `[boot]` 配置 `command=service docker start; service cron start; service ssh start`，WSL 重启后自动恢复定时任务与 CI 部署所需的 SSH 入口（修改该文件后需 `wsl --shutdown` 再进入才生效）。
 
 ### 2.5 备份保留策略
 
