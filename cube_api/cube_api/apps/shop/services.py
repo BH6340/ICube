@@ -13,6 +13,10 @@
 P1 补充：
     - get_logistics_trajectory: 按发货时间推导物流轨迹，并同步 Shipment.status
 
+P2 补充：
+    - create_review: 完成订单的评价落库与商品评分统计更新
+    - get_review_summary: 商品评分汇总与星级分布
+
 设计要点：
     - **行锁串行化**：每个方法先 select_for_update 锁定订单，防止并发重复流转
     - **幂等**：已处于目标状态时直接返回，不重复写流水、日志与通知
@@ -23,10 +27,10 @@ import uuid
 from datetime import timedelta
 
 from apps.notifications.services import NotificationService
-from apps.shop.models import Order, OrderStatusLog, PaymentRecord, Product, Shipment
+from apps.shop.models import Order, OrderItem, OrderStatusLog, PaymentRecord, Product, Review, Shipment
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Count, F
 from django.utils import timezone
 from loguru import logger
 
@@ -270,3 +274,81 @@ def get_logistics_trajectory(shipment):
 
     nodes.reverse()
     return nodes
+
+
+@transaction.atomic
+def create_review(order, *, order_item_id, rating, content="", images=None, is_anonymous=False):
+    """
+    创建订单评价
+
+    仅已完成订单可评价；订单项必须属于该订单，且每个订单项只能评价一次。
+    评价写入与商品评分统计在同一事务内完成，统计使用 F 表达式避免并发覆盖。
+
+    Args:
+        order: 订单实例（内部会重新加锁读取）
+        order_item_id: 订单项 ID
+        rating: 评分（1~5）
+        content: 评价内容
+        images: 评价图片 URL 列表
+        is_anonymous: 是否匿名
+
+    Returns:
+        Review: 新建的评价实例
+
+    Raises:
+        ValueError: 订单未完成、订单项不存在或已评价
+    """
+    locked = Order.objects.select_for_update().get(pk=order.pk)
+    if locked.status != "completed":
+        raise ValueError("仅已完成订单可评价")
+
+    try:
+        item = locked.items.get(pk=order_item_id)
+    except OrderItem.DoesNotExist:
+        raise ValueError("订单项不存在") from None
+
+    if Review.objects.filter(order_item=item).exists():
+        raise ValueError("该商品已评价")
+
+    review = Review.objects.create(
+        order_item=item,
+        user=locked.user,
+        product=item.product,
+        rating=rating,
+        content=content,
+        images=images or [],
+        is_anonymous=is_anonymous,
+    )
+    Product.objects.filter(pk=item.product_id).update(
+        rating_sum=F("rating_sum") + rating,
+        rating_count=F("rating_count") + 1,
+        review_count=F("review_count") + 1,
+    )
+
+    logger.info("订单评价已提交: order_no={}, order_item_id={}, rating={}", locked.order_no, order_item_id, rating)
+    return review
+
+
+def get_review_summary(product):
+    """
+    商品评分汇总
+
+    平均分与评价数直接取商品冗余统计，星级分布用 1 条聚合查询得出。
+
+    Args:
+        product: 商品实例
+
+    Returns:
+        dict: rating_avg / rating_count / review_count / distribution（5~1 星各档数量）
+    """
+    rows = Review.objects.filter(product=product).values("rating").annotate(total=Count("id"))
+    distribution = {str(star): 0 for star in range(5, 0, -1)}
+    for row in rows:
+        distribution[str(row["rating"])] = row["total"]
+
+    return {
+        "rating_avg": product.rating_avg,
+        "rating_count": product.rating_count,
+        "review_count": product.review_count,
+        "distribution": distribution,
+    }

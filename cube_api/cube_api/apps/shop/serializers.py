@@ -7,6 +7,8 @@
     - ProductDetailSerializer: 商品详情完整序列化
     - CartSerializer: 购物车序列化（含商品信息）
     - CartCreateSerializer: 购物车创建验证
+    - ReviewSerializer: 评价序列化（匿名脱敏、图片 URL）
+    - ReviewCreateSerializer: 评价创建验证（评分范围、图片数量）
     - OrderSerializer: 订单序列化（含明细）
     - OrderCreateSerializer: 订单创建验证
 
@@ -16,11 +18,12 @@
     - **自定义验证**：购物车创建时验证商品上架状态和库存
 """
 
+from django.conf import settings
 from rest_framework import serializers
 
 from cube_api.utils.image_url import build_image_url
 
-from .models import Address, Cart, Order, OrderItem, Product, ProductCategory, Shipment
+from .models import Address, Cart, Order, OrderItem, Product, ProductCategory, Review, Shipment
 
 
 class ProductCategorySerializer(serializers.ModelSerializer):
@@ -73,6 +76,8 @@ class ProductListSerializer(serializers.ModelSerializer):
             "thumbnail",
             "is_on_sale",
             "sales_count",
+            "rating_avg",
+            "rating_count",
             "category",
             "category_name",
             "specs",
@@ -114,6 +119,9 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             "thumbnail",
             "is_on_sale",
             "sales_count",
+            "rating_avg",
+            "rating_count",
+            "review_count",
             "category",
             "category_name",
             "specs",
@@ -217,6 +225,65 @@ class ShipmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Shipment
         fields = ["id", "shipment_type", "company", "tracking_no", "shipped_at", "status"]
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    """
+    评价序列化器
+
+    匿名评价隐藏用户信息；图片直接返回上传接口生成的 URL。
+    """
+
+    user_name = serializers.SerializerMethodField()
+    user_avatar = serializers.SerializerMethodField()
+    product_name = serializers.CharField(source="product.name", read_only=True)
+
+    class Meta:
+        model = Review
+        fields = [
+            "id",
+            "order_item",
+            "product",
+            "product_name",
+            "rating",
+            "content",
+            "images",
+            "is_anonymous",
+            "reply",
+            "user_name",
+            "user_avatar",
+            "created_at",
+        ]
+
+    def get_user_name(self, obj):
+        """匿名评价不暴露用户名"""
+        return "匿名用户" if obj.is_anonymous else obj.user.username
+
+    def get_user_avatar(self, obj):
+        """匿名评价不暴露头像"""
+        if obj.is_anonymous or not obj.user.image:
+            return None
+        return build_image_url(obj.user.image)
+
+
+class ReviewCreateSerializer(serializers.Serializer):
+    """
+    评价创建序列化器
+
+    校验评分范围与图片数量；订单状态与归属由服务层校验。
+    """
+
+    order_item = serializers.IntegerField()
+    rating = serializers.IntegerField(min_value=1, max_value=5)
+    content = serializers.CharField(required=False, allow_blank=True, max_length=1000)
+    images = serializers.ListField(child=serializers.CharField(), required=False)
+    is_anonymous = serializers.BooleanField(required=False, default=False)
+
+    def validate_images(self, images):
+        """评价图片数量不超过 SHOP_MAX_REVIEW_IMAGES"""
+        if len(images) > settings.SHOP_MAX_REVIEW_IMAGES:
+            raise serializers.ValidationError(f"最多上传 {settings.SHOP_MAX_REVIEW_IMAGES} 张图片")
+        return images
 
 
 class OrderSerializer(serializers.ModelSerializer):

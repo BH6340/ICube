@@ -6,6 +6,9 @@
     - 商品：/api/shop/products/
     - 购物车：/api/shop/cart/
     - 订单：/api/shop/orders/
+    - 订单评价：/api/shop/orders/{pk}/reviews/
+    - 商品评价：/api/shop/products/{pk}/reviews/
+    - 我的评价：/api/shop/reviews/mine/
     - 订单支付：/api/shop/orders/{pk}/pay/
     - 订单取消：/api/shop/orders/{pk}/cancel/
     - 订单确认：/api/shop/orders/{pk}/complete/
@@ -25,6 +28,7 @@ from .views import (
     OrderViewSet,
     ProductCategoryViewSet,
     ProductViewSet,
+    ReviewViewSet,
 )
 
 router = DefaultRouter()
@@ -33,6 +37,7 @@ router.register("products", ProductViewSet)
 router.register("cart", CartViewSet)
 router.register("orders", OrderViewSet)
 router.register("addresses", AddressViewSet)
+router.register("reviews", ReviewViewSet)
 
 urlpatterns = [
     path("", include(router.urls)),

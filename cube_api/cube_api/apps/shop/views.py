@@ -5,6 +5,7 @@
     - 商品分类与搜索
     - 购物车增删改查
     - 订单创建与状态流转
+    - 商品评价与评分统计
     - 支付宝支付集成
     - 库存管理与并发控制
     - 订单超时自动取消（Celery 延迟任务）
@@ -31,7 +32,8 @@ from rest_framework.response import Response
 from utils.common_response import APIResponse
 
 from .alipay_config import ALIPAY_CONFIG, generate_alipay_url, query_alipay_trade, verify_alipay_notify
-from .models import Address, Cart, Order, OrderItem, Product, ProductCategory
+from .models import Address, Cart, Order, OrderItem, Product, ProductCategory, Review
+from .pagination import ReviewCursorPagination
 from .serializers import (
     AddressSerializer,
     CartCreateSerializer,
@@ -41,9 +43,11 @@ from .serializers import (
     ProductCategorySerializer,
     ProductDetailSerializer,
     ProductListSerializer,
+    ReviewCreateSerializer,
+    ReviewSerializer,
     ShipmentSerializer,
 )
-from .services import confirm_receipt, get_logistics_trajectory, mark_paid
+from .services import confirm_receipt, create_review, get_logistics_trajectory, get_review_summary, mark_paid
 
 
 class ProductCategoryViewSet(viewsets.ReadOnlyModelViewSet):
@@ -121,6 +125,25 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         instance = self.get_object()
         serializer = ProductDetailSerializer(instance)
         return APIResponse(data=serializer.data)
+
+    @action(detail=True, methods=["get"])
+    def reviews(self, request, pk=None):
+        """
+        商品评价列表
+
+        游标分页返回评价（最新在前），并附带评分汇总与星级分布，
+        不返回总数以避免大表 count 开销。
+        """
+        product = self.get_object()
+        queryset = Review.objects.filter(product=product).select_related("user", "product")
+
+        paginator = ReviewCursorPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        serializer = ReviewSerializer(page, many=True)
+
+        response = paginator.get_paginated_response(serializer.data)
+        response.data["data"]["summary"] = get_review_summary(product)
+        return response
 
 
 class CartViewSet(viewsets.ModelViewSet):
@@ -214,6 +237,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         - cancel: 取消订单（库存回滚）
         - complete: 确认收货
         - logistics: 获取物流轨迹
+        - reviews: 提交订单评价
         - sync: 主动同步支付宝交易状态
         - alipay_notify: 支付宝异步回调（无需认证）
     """
@@ -455,6 +479,33 @@ class OrderViewSet(viewsets.ModelViewSet):
             cache.set(cache_key, data, 60)
         return APIResponse(data=data)
 
+    @action(detail=True, methods=["post"])
+    def reviews(self, request, pk=None):
+        """
+        提交订单评价
+
+        按订单项评价，仅已完成订单可提交；每个订单项只能评价一次，
+        评分统计在服务层事务内更新。
+        """
+        order = self.get_object()
+        serializer = ReviewCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            review = create_review(
+                order,
+                order_item_id=data["order_item"],
+                rating=data["rating"],
+                content=data.get("content", ""),
+                images=data.get("images", []),
+                is_anonymous=data.get("is_anonymous", False),
+            )
+        except ValueError as exc:
+            return APIResponse(code=400, msg=str(exc))
+
+        return APIResponse(data=ReviewSerializer(review).data, msg="评价成功")
+
     def destroy(self, request, *args, **kwargs):
         """删除订单（仅已取消或已完成的订单可删除）"""
         order = self.get_object()
@@ -644,3 +695,28 @@ class AddressViewSet(viewsets.ModelViewSet):
         address.save()
 
         return APIResponse(data=AddressSerializer(address).data, msg="默认地址设置成功")
+
+
+class ReviewViewSet(viewsets.GenericViewSet):
+    """
+    评价视图集
+
+    仅提供「我的评价」列表；商品评价列表由 /products/{id}/reviews/ 提供。
+
+    设计要点：
+        - **游标分页**：按创建时间倒序，避免深分页 count 开销
+        - **权限隔离**：只返回当前用户的评价
+    """
+
+    queryset = Review.objects.all()
+    serializer_class = ReviewSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = ReviewCursorPagination
+
+    @action(detail=False, methods=["get"])
+    def mine(self, request):
+        """当前用户的评价列表（游标分页）"""
+        queryset = self.get_queryset().filter(user=request.user).select_related("user", "product")
+        page = self.paginate_queryset(queryset)
+        serializer = self.get_serializer(page, many=True)
+        return self.get_paginated_response(serializer.data)
