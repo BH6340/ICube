@@ -20,7 +20,7 @@ from rest_framework import serializers
 
 from cube_api.utils.image_url import build_image_url
 
-from .models import Address, Cart, Order, OrderItem, Product, ProductCategory
+from .models import Address, Cart, Order, OrderItem, Product, ProductCategory, Shipment
 
 
 class ProductCategorySerializer(serializers.ModelSerializer):
@@ -207,18 +207,33 @@ class OrderItemSerializer(serializers.ModelSerializer):
         return build_image_url(obj.product.thumbnail) if obj.product.thumbnail else None
 
 
+class ShipmentSerializer(serializers.ModelSerializer):
+    """
+    发货单序列化器
+
+    物流轨迹由 /orders/{id}/logistics/ 单独返回，这里只提供发货单基础信息。
+    """
+
+    class Meta:
+        model = Shipment
+        fields = ["id", "shipment_type", "company", "tracking_no", "shipped_at", "status"]
+
+
 class OrderSerializer(serializers.ModelSerializer):
     """
     订单序列化器
 
-    包含订单明细，返回完整的订单信息。
+    包含订单明细与发货单，返回完整的订单信息。
 
     设计要点：
         - **嵌套序列化**：items 字段使用 OrderItemSerializer 序列化订单明细
+        - **发货记录**：shipments 支持一个订单多次发货（换货重发）
         - **完整字段**：包含所有状态时间戳和地址信息
     """
 
     items = OrderItemSerializer(many=True, read_only=True)
+    shipments = ShipmentSerializer(many=True, read_only=True)
+    items_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -229,11 +244,19 @@ class OrderSerializer(serializers.ModelSerializer):
             "status",
             "address",
             "items",
+            "items_count",
+            "shipments",
+            "after_sale_status",
             "created_at",
             "paid_at",
             "shipped_at",
             "completed_at",
+            "auto_confirm_at",
         ]
+
+    def get_items_count(self, obj):
+        """订单商品件数（依赖 queryset 的 prefetch_related 避免额外查询）"""
+        return obj.items.count()
 
 
 class OrderCreateSerializer(serializers.Serializer):

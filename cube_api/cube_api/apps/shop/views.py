@@ -19,9 +19,10 @@
 
 from decimal import Decimal
 
+from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F
-from django.utils import timezone
 from loguru import logger
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -40,7 +41,9 @@ from .serializers import (
     ProductCategorySerializer,
     ProductDetailSerializer,
     ProductListSerializer,
+    ShipmentSerializer,
 )
+from .services import confirm_receipt, get_logistics_trajectory, mark_paid
 
 
 class ProductCategoryViewSet(viewsets.ReadOnlyModelViewSet):
@@ -210,6 +213,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         - pay: 获取支付链接
         - cancel: 取消订单（库存回滚）
         - complete: 确认收货
+        - logistics: 获取物流轨迹
+        - sync: 主动同步支付宝交易状态
         - alipay_notify: 支付宝异步回调（无需认证）
     """
 
@@ -218,8 +223,10 @@ class OrderViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        """过滤当前用户的订单，支持状态筛选"""
-        queryset = super().get_queryset().filter(user=self.request.user)
+        """过滤当前用户的订单，支持状态筛选；预取明细与发货单避免 N+1"""
+        queryset = (
+            super().get_queryset().filter(user=self.request.user).prefetch_related("items__product", "shipments")
+        )
         status_param = self.request.query_params.get("status")
         if status_param:
             queryset = queryset.filter(status=status_param)
@@ -235,7 +242,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         """
         pk = kwargs.get("pk")
         try:
-            order = Order.objects.get(order_no=pk, user=request.user)
+            order = Order.objects.prefetch_related("items__product", "shipments").get(order_no=pk, user=request.user)
         except Order.DoesNotExist:
             try:
                 order = self.get_object()
@@ -310,10 +317,12 @@ class OrderViewSet(viewsets.ModelViewSet):
                 selected_spec=item_data["selected_spec"],
             )
 
-        # 事务提交后触发超时自动取消任务（30 分钟未支付则取消订单并回滚库存）
+        # 事务提交后触发超时自动取消任务（SHOP_AUTO_CLOSE_MINUTES 分钟未支付则取消订单并回滚库存）
         from .tasks import cancel_expired_order
 
-        transaction.on_commit(lambda: cancel_expired_order.apply_async(args=[order.id], countdown=1800))
+        transaction.on_commit(
+            lambda: cancel_expired_order.apply_async(args=[order.id], countdown=settings.SHOP_AUTO_CLOSE_MINUTES * 60)
+        )
 
         return APIResponse(data=OrderSerializer(order).data, msg="下单成功")
 
@@ -371,9 +380,13 @@ class OrderViewSet(viewsets.ModelViewSet):
             return APIResponse(code=400, msg="订单金额不匹配")
 
         if result.get("trade_status") in ("TRADE_SUCCESS", "TRADE_FINISHED"):
-            order.status = "paid"
-            order.paid_at = timezone.now()
-            order.save()
+            order = mark_paid(
+                order,
+                trade_no=result.get("trade_no", ""),
+                amount=order.total_amount,
+                source="sync",
+                raw_data=result,
+            )
             logger.info(f"订单 {order.order_no} 已通过交易查询标记为已支付")
 
         return APIResponse(data=OrderSerializer(order).data, msg="同步成功")
@@ -414,11 +427,33 @@ class OrderViewSet(viewsets.ModelViewSet):
         if order.status != "shipped":
             return APIResponse(code=400, msg="订单状态不正确")
 
-        order.status = "completed"
-        order.completed_at = timezone.now()
-        order.save()
+        order = confirm_receipt(order)
 
         return APIResponse(data=OrderSerializer(order).data, msg="确认收货成功")
+
+    @action(detail=True, methods=["get"])
+    def logistics(self, request, pk=None):
+        """
+        获取订单物流轨迹
+
+        返回最新发货单与已到达的物流节点（最新在前），60 秒缓存。
+        物流节点由发货时间推导，无发货记录时返回空节点列表。
+        """
+        order = self.get_object()
+        shipment = order.shipments.order_by("-created_at").first()
+        if not shipment:
+            return APIResponse(data={"order_no": order.order_no, "shipment": None, "nodes": []})
+
+        cache_key = f"shop:logistics:{shipment.id}"
+        data = cache.get(cache_key)
+        if data is None:
+            data = {
+                "order_no": order.order_no,
+                "shipment": ShipmentSerializer(shipment).data,
+                "nodes": get_logistics_trajectory(shipment),
+            }
+            cache.set(cache_key, data, 60)
+        return APIResponse(data=data)
 
     def destroy(self, request, *args, **kwargs):
         """删除订单（仅已取消或已完成的订单可删除）"""
@@ -483,9 +518,13 @@ class OrderViewSet(viewsets.ModelViewSet):
                 return Response("fail")
             if trade_status in ("TRADE_SUCCESS", "TRADE_FINISHED"):
                 if order.status == "pending":
-                    order.status = "paid"
-                    order.paid_at = timezone.now()
-                    order.save()
+                    mark_paid(
+                        order,
+                        trade_no=raw_data.get("trade_no", ""),
+                        amount=callback_amount,
+                        source="notify",
+                        raw_data=raw_data,
+                    )
                     logger.info(f"订单 {order_no} 已标记为已支付")
                 else:
                     logger.info(f"订单 {order_no} 已处理(status={order.status}), 跳过重复回调")

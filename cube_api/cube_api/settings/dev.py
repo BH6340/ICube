@@ -497,6 +497,14 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.forum.tasks.sync_all_post_views",
         "schedule": 300,  # 每 5 分钟同步一次浏览量
     },
+    "auto-ship-orders-every-minute": {
+        "task": "apps.shop.tasks.auto_ship_orders",
+        "schedule": 60,  # 每分钟扫描待发货订单
+    },
+    "auto-confirm-receipt-every-hour": {
+        "task": "apps.shop.tasks.auto_confirm_receipt",
+        "schedule": 3600,  # 每小时扫描超时未确认收货的订单
+    },
 }
 
 # 测试环境开启 eager 模式：任务同步执行，方便单元测试

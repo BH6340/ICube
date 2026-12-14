@@ -10,6 +10,9 @@
     - confirm_receipt: 确认收货（shipped → completed，幂等）
     - refund: 退款完成（→ refunded，未发货回滚库存）
 
+P1 补充：
+    - get_logistics_trajectory: 按发货时间推导物流轨迹，并同步 Shipment.status
+
 设计要点：
     - **行锁串行化**：每个方法先 select_for_update 锁定订单，防止并发重复流转
     - **幂等**：已处于目标状态时直接返回，不重复写流水、日志与通知
@@ -218,3 +221,52 @@ def refund(order, *, operator="system", amount=None, remark=""):
         "订单已退款: order_no={}, from_status={}, rollback_stock={}", locked.order_no, from_status, rollback_stock
     )
     return locked
+
+
+# 物流轨迹模板：与 settings.SHOP_LOGISTICS_TIMELINE 按时间先后一一对应
+LOGISTICS_NODE_TEMPLATES = [
+    ("in_transit", "已揽收", "快件已由{company}揽收"),
+    ("in_transit", "运输中", "快件已发出，正在运往目的地"),
+    ("delivering", "派送中", "快件已到达派送点，正在派送"),
+    ("delivered", "已签收", "快件已签收，感谢使用{company}"),
+]
+
+
+def get_logistics_trajectory(shipment):
+    """
+    推导物流轨迹
+
+    物流节点不落库：按 shipped_at + SHOP_LOGISTICS_TIMELINE 计算，
+    只返回时间已到的节点（最新在前），并把 Shipment.status 同步到最新阶段。
+
+    Args:
+        shipment: 发货单实例
+
+    Returns:
+        list[dict]: 节点列表，每项含 time（ISO 字符串）、status、title、description
+    """
+    timeline = sorted(settings.SHOP_LOGISTICS_TIMELINE)
+    now = timezone.now()
+    nodes = []
+    latest_status = shipment.status
+
+    for minutes, (node_status, title, description) in zip(timeline, LOGISTICS_NODE_TEMPLATES, strict=False):
+        node_time = shipment.shipped_at + timedelta(minutes=minutes)
+        if node_time > now:
+            break
+        nodes.append(
+            {
+                "time": node_time.isoformat(),
+                "status": node_status,
+                "title": title,
+                "description": description.format(company=shipment.company),
+            }
+        )
+        latest_status = node_status
+
+    if latest_status != shipment.status:
+        Shipment.objects.filter(pk=shipment.pk).update(status=latest_status)
+        shipment.status = latest_status
+
+    nodes.reverse()
+    return nodes
