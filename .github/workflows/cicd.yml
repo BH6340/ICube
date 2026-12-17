@@ -502,6 +502,8 @@ jobs:
       #   --post-backup    部署成功后异步执行全量备份
       #   --non-interactive  非交互模式，适合 CI/CD
       # 脚本内部还包含：智能变更检测、增量构建、健康检查 + 代码回滚
+      # 隧道瞬断（websocket: bad handshake，退出码 255）时自动重试 3 次，间隔 15 秒；
+      # 部署脚本本身失败（非 255）不重试，避免对已部分执行的部署重复操作
       - name: SSH 部署
         id: deploy
         env:
@@ -511,13 +513,25 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
           set -o pipefail
-          ssh -o StrictHostKeyChecking=no \
-              -o UserKnownHostsFile=/dev/null \
-              -o ProxyCommand="cloudflared access ssh --hostname %h" \
-              -i ~/.ssh/id_deploy \
-              "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}" \
-              "cd ${{ secrets.DEPLOY_PATH }} && bash ./scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup" \
-              2>&1 | tee deploy.log
+          SSH_CMD=(ssh -o StrictHostKeyChecking=no
+              -o UserKnownHostsFile=/dev/null
+              -o ProxyCommand="cloudflared access ssh --hostname %h"
+              -i ~/.ssh/id_deploy
+              "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}"
+              "cd ${{ secrets.DEPLOY_PATH }} && bash ./scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup")
+          for attempt in 1 2 3; do
+            echo "=== 部署尝试 ${attempt}/3 ==="
+            "${SSH_CMD[@]}" 2>&1 | tee -a deploy.log
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$status" -ne 255 ] || [ "$attempt" -eq 3 ]; then
+              exit "$status"
+            fi
+            echo "SSH 连接失败（exit $status），15 秒后重试..."
+            sleep 15
+          done
 
       # 部署日志持久化：deploy.log 由上面的 tee 生成，失败也保留
       # always() 确保即使部署失败也会上传
