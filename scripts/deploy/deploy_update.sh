@@ -440,9 +440,20 @@ info "[5/6] 数据库迁移 + 静态文件收集 + 后端重载"
 
 DB_BACKUP_FILE=""
 
+# --- 兜底检测未应用的迁移 ---
+# 场景：上次部署失败重试时代码已同步到最新，git diff 检测不到 migration 文件，
+# 但迁移可能在上次失败前尚未执行；此时仍检查数据库是否存在未应用的迁移
+if [ "$CHANGE_MIGR" -eq 0 ] && [ "$SKIP_MIGRATE" = false ]; then
+    PENDING_MIGR=$(docker compose exec -T api python manage.py showmigrations --plan 2>/dev/null | grep -c '^ \[ \]' || true)
+    if [ "${PENDING_MIGR:-0}" -gt 0 ]; then
+        warn "检测到 ${PENDING_MIGR} 个未应用的数据库迁移（兜底检测）"
+        CHANGE_MIGR="$PENDING_MIGR"
+    fi
+fi
+
 # --- 数据库迁移（带备份回滚）---
 if [ "$CHANGE_MIGR" -gt 0 ] && [ "$SKIP_MIGRATE" = false ]; then
-    info "检测到 migration 文件"
+    info "检测到 migration 文件或存在未应用迁移"
 
     # 如果开启了数据库备份回滚（CI/CD 场景）
     if [ "$BACKUP_DB_BEFORE_MIGR" = true ]; then
