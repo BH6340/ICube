@@ -97,6 +97,7 @@
 - feat(shop): 新增履约售后模型与订单状态机 (3bf4962)
 - feat(shop): 实现自动发货与物流轨迹 (c6af123)
 - feat(shop): 订单评价与商品评分 (66aefdd)
+- feat(shop): 售后申请与退款换货流程 (a8321af)
 
 
 ## fix - 修复
@@ -176,6 +177,7 @@
 - fix: 修复通知铃铛响应缺 data 字段致前端崩溃 (07a14e5)
 - fix(notifications): 修复通知 WebSocket 与 token 刷新的时序问题 (88c906a)
 - fix(deploy): 重试部署时兜底检测未应用的数据库迁移 (81f7004)
+- fix(deploy): 镜像构建失败时重试并回退本地缓存基础镜像 (cd49625)
 
 
 ## docs - 文档
@@ -298,6 +300,7 @@
 - ci: 优化 CI 工作流的 dev 到 main 合并逻辑 (bc1cf3b)
 - ci: push dev 合并 main 后自动按需部署 (a31c00c)
 - ci(deploy): 改用 Cloudflare Tunnel 连接本地 WSL (4c2a4bb)
+- ci(deploy): SSH 部署增加隧道瞬断重试 (c1d9a45)
 
 
 ## build - 构建
