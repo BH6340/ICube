@@ -9,6 +9,8 @@
     - 订单评价：/api/shop/orders/{pk}/reviews/
     - 商品评价：/api/shop/products/{pk}/reviews/
     - 我的评价：/api/shop/reviews/mine/
+    - 售后申请：/api/shop/orders/{pk}/after-sales/
+    - 我的售后：/api/shop/after-sales/
     - 订单支付：/api/shop/orders/{pk}/pay/
     - 订单取消：/api/shop/orders/{pk}/cancel/
     - 订单确认：/api/shop/orders/{pk}/complete/
@@ -24,6 +26,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     AddressViewSet,
+    AfterSaleViewSet,
     CartViewSet,
     OrderViewSet,
     ProductCategoryViewSet,
@@ -38,6 +41,7 @@ router.register("cart", CartViewSet)
 router.register("orders", OrderViewSet)
 router.register("addresses", AddressViewSet)
 router.register("reviews", ReviewViewSet)
+router.register("after-sales", AfterSaleViewSet)
 
 urlpatterns = [
     path("", include(router.urls)),

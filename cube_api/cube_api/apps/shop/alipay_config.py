@@ -301,6 +301,42 @@ def generate_alipay_url(order_no, total_amount, subject, return_url=None):
     return pay_url
 
 
+def refund_alipay_trade(order_no, refund_amount, out_request_no, refund_reason=""):
+    """
+    发起支付宝退款
+
+    使用 out_request_no（售后单号）保证幂等：同一售后单重复请求不会重复退款。
+
+    Args:
+        order_no: 原商户订单号
+        refund_amount: 退款金额（Decimal 或字符串）
+        out_request_no: 退款请求号，使用售后单号
+        refund_reason: 退款原因
+
+    Returns:
+        dict | None: 支付宝返回结果，客户端异常或配置缺失时返回 None
+    """
+    alipay = get_alipay_client()
+    if not alipay:
+        logger.warning(f"支付宝退款失败 - 订单 {order_no}: 客户端未初始化")
+        return None
+    try:
+        result = alipay.api_alipay_trade_refund(
+            out_trade_no=order_no,
+            refund_amount=str(refund_amount),
+            out_request_no=out_request_no,
+            refund_reason=refund_reason,
+        )
+        logger.info(
+            f"支付宝退款 - 订单 {order_no}, 售后单 {out_request_no}, "
+            f"code={result.get('code')}, fund_change={result.get('fund_change')}"
+        )
+        return result
+    except Exception as e:
+        logger.error(f"支付宝退款异常 - 订单 {order_no}, 售后单 {out_request_no}: {e}")
+        return None
+
+
 def generate_alipay_qr_code(order_no, total_amount, subject):
     """
     生成支付宝扫码支付二维码

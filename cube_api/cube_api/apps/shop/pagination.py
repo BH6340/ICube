@@ -6,6 +6,7 @@
 
 核心类：
     - ReviewCursorPagination: 评价列表游标分页（按创建时间倒序）
+    - AfterSaleCursorPagination: 售后列表游标分页（按创建时间倒序，默认每页 10 条）
 """
 
 from rest_framework.pagination import CursorPagination
@@ -43,3 +44,10 @@ class ReviewCursorPagination(CursorPagination):
                 "results": data,
             }
         )
+
+
+class AfterSaleCursorPagination(ReviewCursorPagination):
+    """售后列表游标分页：复用评价分页逻辑，默认每页 10 条"""
+
+    page_size = 10
+    max_page_size = 50

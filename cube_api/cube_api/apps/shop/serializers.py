@@ -9,6 +9,9 @@
     - CartCreateSerializer: 购物车创建验证
     - ReviewSerializer: 评价序列化（匿名脱敏、图片 URL）
     - ReviewCreateSerializer: 评价创建验证（评分范围、图片数量）
+    - AfterSaleSerializer: 售后单序列化（含进度节点）
+    - AfterSaleCreateSerializer: 售后申请创建验证
+    - AfterSaleReturnSerializer: 退回物流填写验证
     - OrderSerializer: 订单序列化（含明细）
     - OrderCreateSerializer: 订单创建验证
 
@@ -18,12 +21,15 @@
     - **自定义验证**：购物车创建时验证商品上架状态和库存
 """
 
+from decimal import Decimal
+
 from django.conf import settings
 from rest_framework import serializers
 
 from cube_api.utils.image_url import build_image_url
 
-from .models import Address, Cart, Order, OrderItem, Product, ProductCategory, Review, Shipment
+from .models import Address, AfterSale, Cart, Order, OrderItem, Product, ProductCategory, Review, Shipment
+from .services import get_after_sale_progress
 
 
 class ProductCategorySerializer(serializers.ModelSerializer):
@@ -284,6 +290,84 @@ class ReviewCreateSerializer(serializers.Serializer):
         if len(images) > settings.SHOP_MAX_REVIEW_IMAGES:
             raise serializers.ValidationError(f"最多上传 {settings.SHOP_MAX_REVIEW_IMAGES} 张图片")
         return images
+
+
+class AfterSaleSerializer(serializers.ModelSerializer):
+    """
+    售后单序列化器
+
+    返回售后单基础信息、类型/状态中文展示以及按类型生成的进度节点。
+    """
+
+    order_no = serializers.CharField(source="order.order_no", read_only=True)
+    product_name = serializers.CharField(source="order_item.product.name", read_only=True)
+    product_image = serializers.SerializerMethodField()
+    type_display = serializers.CharField(source="get_type_display", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    progress = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AfterSale
+        fields = [
+            "id",
+            "after_sale_no",
+            "order",
+            "order_no",
+            "order_item",
+            "product_name",
+            "product_image",
+            "type",
+            "type_display",
+            "reason",
+            "description",
+            "images",
+            "refund_amount",
+            "status",
+            "status_display",
+            "return_company",
+            "return_tracking_no",
+            "admin_remark",
+            "alipay_refund_no",
+            "progress",
+            "created_at",
+            "updated_at",
+            "closed_at",
+        ]
+
+    def get_product_image(self, obj):
+        """订单项商品缩略图 URL"""
+        thumbnail = obj.order_item.product.thumbnail
+        return build_image_url(thumbnail) if thumbnail else None
+
+    def get_progress(self, obj):
+        """售后进度节点"""
+        return get_after_sale_progress(obj)
+
+
+class AfterSaleCreateSerializer(serializers.Serializer):
+    """
+    售后申请创建序列化器
+
+    校验售后类型、原因与可选退款金额；订单状态与归属由服务层校验。
+    """
+
+    order_item = serializers.IntegerField()
+    type = serializers.ChoiceField(choices=["refund_only", "return_refund", "exchange"])
+    reason = serializers.CharField(max_length=100)
+    description = serializers.CharField(required=False, allow_blank=True)
+    images = serializers.ListField(child=serializers.CharField(), required=False)
+    refund_amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, allow_null=True, min_value=Decimal("0.01")
+    )
+
+
+class AfterSaleReturnSerializer(serializers.Serializer):
+    """
+    退回物流填写序列化器
+    """
+
+    return_company = serializers.CharField(max_length=50)
+    return_tracking_no = serializers.CharField(max_length=40)
 
 
 class OrderSerializer(serializers.ModelSerializer):

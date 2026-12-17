@@ -7,15 +7,26 @@
     - CartAdmin: 购物车记录管理
     - OrderAdmin: 订单管理（含状态Badge、批量发货/完成）
     - OrderItemAdmin: 订单明细管理
+    - AddressAdmin: 收货地址管理
+    - ReviewAdmin: 商品评价管理（支持列表内填写商家回复）
+    - AfterSaleAdmin: 售后单管理（同意、拒绝、退款、换货重发）
 """
 
-from django.contrib import admin
-from django.utils import timezone
+from django.contrib import admin, messages
 from django.utils.safestring import mark_safe
 from unfold.admin import ModelAdmin
 from unfold.decorators import action, display
 
-from .models import Address, Cart, Order, OrderItem, Product, ProductCategory
+from .models import Address, AfterSale, Cart, Order, OrderItem, Product, ProductCategory, Review
+from .services import (
+    approve_after_sale,
+    confirm_receipt,
+    mark_after_sale_refunded,
+    process_after_sale_refund,
+    reject_after_sale,
+    reship_exchange,
+    ship_order,
+)
 
 
 @admin.register(ProductCategory)
@@ -288,7 +299,7 @@ class OrderAdmin(ModelAdmin):
         (
             "状态流转",
             {
-                "fields": ("status", "paid_at", "shipped_at", "completed_at"),
+                "fields": ("status", "after_sale_status", "paid_at", "shipped_at", "completed_at", "auto_confirm_at"),
             },
         ),
         # 时间组：创建时间独立分组
@@ -302,8 +313,15 @@ class OrderAdmin(ModelAdmin):
 
     # readonly_fields: 只读字段配置
     # 为什么这样配：order_no 为系统生成的唯一订单号，人工修改会破坏与支付/物流的关联；
-    # created_at/paid_at/shipped_at/completed_at 为系统时间戳，需由业务流程自动写入，人工修改会导致状态流转时间失真
-    readonly_fields = ["order_no", "created_at", "paid_at", "shipped_at", "completed_at"]
+    # 各阶段时间戳为系统时间戳，需由业务流程自动写入，人工修改会导致状态流转时间失真
+    readonly_fields = [
+        "order_no",
+        "created_at",
+        "paid_at",
+        "shipped_at",
+        "completed_at",
+        "auto_confirm_at",
+    ]
 
     # actions: 自定义批量动作配置
     # 为什么这样配：批量发货与批量完成是仓储与售后环节的高频操作
@@ -337,6 +355,7 @@ class OrderAdmin(ModelAdmin):
             "shipped": ("bg-purple-100 text-purple-800", "已发货"),
             "completed": ("bg-green-100 text-green-800", "已完成"),
             "cancelled": ("bg-red-100 text-red-800", "已取消"),
+            "refunded": ("bg-orange-100 text-orange-800", "已退款"),
         }
         # 默认兜底样式，防止出现未定义状态时崩溃
         color_class, text = status_map.get(obj.status, ("bg-gray-100 text-gray-800", obj.status))
@@ -346,26 +365,25 @@ class OrderAdmin(ModelAdmin):
     @action(description="批量发货")
     def batch_ship(self, request, queryset):
         """
-        @action 装饰器作用：将方法注册为批量动作，description 指定动作显示名称
-
-        批量发货：将选中订单的 status 设为 shipped 并记录 shipped_at 时间，
-        适用于已付款订单的批量发货处理场景。
+        批量发货：逐单调用服务层 ship_order（生成物流单、写入自动确认时间并通知用户），
+        作为自动发货失败时的手动兜底。
         """
-        # update 批量更新状态与发货时间，timezone.now() 保证时间一致性
-        updated = queryset.update(status="shipped", shipped_at=timezone.now())
-        self.message_user(request, f"成功发货 {updated} 个订单")
+        shipped = 0
+        for order in queryset:
+            if ship_order(order, operator="admin").status == "shipped":
+                shipped += 1
+        self.message_user(request, f"成功发货 {shipped} 个订单")
 
-    @action(description="批量完成")
+    @action(description="批量确认收货")
     def batch_complete(self, request, queryset):
         """
-        @action 装饰器作用：将方法注册为批量动作，description 指定动作显示名称
-
-        批量完成：将选中订单的 status 设为 completed 并记录 completed_at 时间，
-        适用于已签收订单的批量完结处理场景。
+        批量确认收货：逐单调用服务层 confirm_receipt，写状态日志并通知用户。
         """
-        # update 批量更新状态与完成时间，timezone.now() 保证时间一致性
-        updated = queryset.update(status="completed", completed_at=timezone.now())
-        self.message_user(request, f"成功完成 {updated} 个订单")
+        completed = 0
+        for order in queryset:
+            if confirm_receipt(order, operator="admin").status == "completed":
+                completed += 1
+        self.message_user(request, f"成功完成 {completed} 个订单")
 
 
 @admin.register(OrderItem)
@@ -440,3 +458,119 @@ class AddressAdmin(ModelAdmin):
         默认地址 Badge：直观展示地址是否为默认地址
         """
         return obj.is_default
+
+
+@admin.register(Review)
+class ReviewAdmin(ModelAdmin):
+    """
+    商品评价后台管理
+
+    用于查看用户评价并在列表/详情中填写商家回复。
+    评分与内容为下单用户提交的原始评价，只读展示，仅 reply 字段可编辑。
+    """
+
+    list_display = ["id", "product", "user", "rating", "is_anonymous", "reply", "created_at"]
+    list_editable = ["reply"]
+    list_filter = ["rating", "is_anonymous", "created_at"]
+    search_fields = ["product__name", "user__username", "content"]
+    raw_id_fields = ["order_item", "user", "product"]
+    readonly_fields = ["order_item", "user", "product", "rating", "content", "images", "is_anonymous", "created_at"]
+    fields = ["order_item", "user", "product", "rating", "content", "images", "is_anonymous", "reply", "created_at"]
+
+
+@admin.register(AfterSale)
+class AfterSaleAdmin(ModelAdmin):
+    """
+    售后单后台管理
+
+    管理端处理售后的核心入口：
+        - 同意 / 拒绝售后申请
+        - 执行支付宝退款（out_request_no=售后单号保证幂等，失败保持退款中可重试）
+        - 标记已退款（支付宝退款权限不足时的兜底）
+        - 换货重发（创建 exchange 物流单并重置自动确认收货时间）
+    """
+
+    list_display = ["after_sale_no", "order", "user", "type", "status_badge", "refund_amount", "created_at"]
+    list_filter = ["type", "status", "created_at"]
+    search_fields = ["after_sale_no", "order__order_no"]
+    raw_id_fields = ["order", "order_item", "user"]
+    readonly_fields = ["after_sale_no", "created_at", "updated_at", "closed_at", "alipay_refund_no"]
+    actions = ["approve", "reject", "execute_refund", "mark_refunded", "reship"]
+
+    @display(description="状态", ordering="status")
+    def status_badge(self, obj):
+        """售后状态 Badge：按状态分色展示"""
+        status_map = {
+            "applying": ("bg-yellow-100 text-yellow-800", "待审核"),
+            "approved": ("bg-blue-100 text-blue-800", "已同意"),
+            "rejected": ("bg-red-100 text-red-800", "已拒绝"),
+            "returning": ("bg-cyan-100 text-cyan-800", "待寄回"),
+            "returned": ("bg-indigo-100 text-indigo-800", "已寄回"),
+            "refunding": ("bg-orange-100 text-orange-800", "退款中"),
+            "refunded": ("bg-green-100 text-green-800", "已退款"),
+            "reshipping": ("bg-purple-100 text-purple-800", "换货待重发"),
+            "reshipped": ("bg-emerald-100 text-emerald-800", "换货已重发"),
+            "closed": ("bg-gray-100 text-gray-800", "已关闭"),
+        }
+        color_class, text = status_map.get(obj.status, ("bg-gray-100 text-gray-800", obj.status))
+        return mark_safe(f'<span class="px-2 py-1 rounded-full text-xs font-medium {color_class}">{text}</span>')
+
+    def _run_action(self, request, queryset, func, success_text):
+        """逐条执行售后操作，统计成功与失败并给出后台提示"""
+        success = 0
+        errors = []
+        for obj in queryset:
+            try:
+                func(obj)
+                success += 1
+            except ValueError as exc:
+                errors.append(f"{obj.after_sale_no}: {exc}")
+        if success:
+            self.message_user(request, f"{success_text} {success} 条售后单")
+        if errors:
+            self.message_user(request, "部分处理失败: " + "; ".join(errors), level=messages.WARNING)
+
+    @action(description="同意售后")
+    def approve(self, request, queryset):
+        """同意售后申请（退货退款/换货进入待寄回，仅退款进入已同意）"""
+        self._run_action(request, queryset, approve_after_sale, "成功同意")
+
+    @action(description="拒绝售后")
+    def reject(self, request, queryset):
+        """拒绝待审核的售后申请"""
+        self._run_action(request, queryset, lambda obj: reject_after_sale(obj, admin_remark="后台拒绝"), "成功拒绝")
+
+    @action(description="执行支付宝退款")
+    def execute_refund(self, request, queryset):
+        """调用支付宝退款；失败保持退款中，可重试或人工标记退款"""
+        success = 0
+        errors = []
+        for obj in queryset:
+            try:
+                result = process_after_sale_refund(obj)
+            except ValueError as exc:
+                errors.append(f"{obj.after_sale_no}: {exc}")
+                continue
+            if result.status == "refunded":
+                success += 1
+            else:
+                errors.append(f"{obj.after_sale_no}: {result.admin_remark}")
+        if success:
+            self.message_user(request, f"成功退款 {success} 条售后单")
+        if errors:
+            self.message_user(request, "部分处理失败: " + "; ".join(errors), level=messages.WARNING)
+
+    @action(description="标记已退款（兜底）")
+    def mark_refunded(self, request, queryset):
+        """支付宝退款不可用时人工标记已退款，同步订单状态与库存"""
+        self._run_action(
+            request,
+            queryset,
+            lambda obj: mark_after_sale_refunded(obj, admin_remark="后台人工标记已退款"),
+            "成功标记退款",
+        )
+
+    @action(description="换货重发")
+    def reship(self, request, queryset):
+        """换货重发：创建换货物流单并重置订单自动确认收货时间"""
+        self._run_action(request, queryset, reship_exchange, "成功换货重发")

@@ -6,6 +6,7 @@
     - 购物车增删改查
     - 订单创建与状态流转
     - 商品评价与评分统计
+    - 售后申请、撤销与退回物流
     - 支付宝支付集成
     - 库存管理与并发控制
     - 订单超时自动取消（Celery 延迟任务）
@@ -25,17 +26,20 @@ from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F
 from loguru import logger
-from rest_framework import viewsets
+from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from utils.common_response import APIResponse
 
 from .alipay_config import ALIPAY_CONFIG, generate_alipay_url, query_alipay_trade, verify_alipay_notify
-from .models import Address, Cart, Order, OrderItem, Product, ProductCategory, Review
-from .pagination import ReviewCursorPagination
+from .models import Address, AfterSale, Cart, Order, OrderItem, Product, ProductCategory, Review
+from .pagination import AfterSaleCursorPagination, ReviewCursorPagination
 from .serializers import (
     AddressSerializer,
+    AfterSaleCreateSerializer,
+    AfterSaleReturnSerializer,
+    AfterSaleSerializer,
     CartCreateSerializer,
     CartSerializer,
     OrderCreateSerializer,
@@ -47,7 +51,16 @@ from .serializers import (
     ReviewSerializer,
     ShipmentSerializer,
 )
-from .services import confirm_receipt, create_review, get_logistics_trajectory, get_review_summary, mark_paid
+from .services import (
+    cancel_after_sale,
+    confirm_receipt,
+    create_after_sale,
+    create_review,
+    get_logistics_trajectory,
+    get_review_summary,
+    mark_paid,
+    submit_return_tracking,
+)
 
 
 class ProductCategoryViewSet(viewsets.ReadOnlyModelViewSet):
@@ -238,6 +251,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         - complete: 确认收货
         - logistics: 获取物流轨迹
         - reviews: 提交订单评价
+        - after_sales: 提交售后申请
         - sync: 主动同步支付宝交易状态
         - alipay_notify: 支付宝异步回调（无需认证）
     """
@@ -506,6 +520,33 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         return APIResponse(data=ReviewSerializer(review).data, msg="评价成功")
 
+    @action(detail=True, methods=["post"], url_path="after-sales")
+    def after_sales(self, request, pk=None):
+        """
+        提交售后申请
+
+        按订单项发起，支持仅退款 / 退货退款 / 换货；订单状态与重复申请由服务层校验。
+        """
+        order = self.get_object()
+        serializer = AfterSaleCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            after_sale = create_after_sale(
+                order,
+                order_item_id=data["order_item"],
+                type=data["type"],
+                reason=data["reason"],
+                description=data.get("description", ""),
+                images=data.get("images", []),
+                refund_amount=data.get("refund_amount"),
+            )
+        except ValueError as exc:
+            return APIResponse(code=400, msg=str(exc))
+
+        return APIResponse(data=AfterSaleSerializer(after_sale).data, msg="售后申请已提交")
+
     def destroy(self, request, *args, **kwargs):
         """删除订单（仅已取消或已完成的订单可删除）"""
         order = self.get_object()
@@ -720,3 +761,58 @@ class ReviewViewSet(viewsets.GenericViewSet):
         page = self.paginate_queryset(queryset)
         serializer = self.get_serializer(page, many=True)
         return self.get_paginated_response(serializer.data)
+
+
+class AfterSaleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """
+    售后视图集
+
+    提供当前用户的售后单列表、详情与用户侧操作（撤销、填写退回物流）。
+    管理端的同意、拒绝、退款与换货重发在 Django Admin 中操作。
+
+    设计要点：
+        - **游标分页**：按创建时间倒序，避免深分页 count 开销
+        - **权限隔离**：只返回当前用户的售后单
+        - **详情用售后单号**：lookup_field 为 after_sale_no
+    """
+
+    queryset = AfterSale.objects.all()
+    serializer_class = AfterSaleSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = AfterSaleCursorPagination
+    lookup_field = "after_sale_no"
+
+    def get_queryset(self):
+        """过滤当前用户的售后单，支持状态筛选"""
+        queryset = super().get_queryset().filter(user=self.request.user).select_related("order", "order_item__product")
+        status_param = self.request.query_params.get("status")
+        if status_param:
+            queryset = queryset.filter(status=status_param)
+        return queryset
+
+    def retrieve(self, request, *args, **kwargs):
+        """获取售后单详情（按售后单号），返回统一响应格式"""
+        after_sale = self.get_object()
+        return APIResponse(data=self.get_serializer(after_sale).data)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, after_sale_no=None):
+        """撤销售后申请（仅待审核 / 已同意阶段）"""
+        after_sale = self.get_object()
+        try:
+            after_sale = cancel_after_sale(after_sale)
+        except ValueError as exc:
+            return APIResponse(code=400, msg=str(exc))
+        return APIResponse(data=AfterSaleSerializer(after_sale).data, msg="售后已撤销")
+
+    @action(detail=True, methods=["post"], url_path="return")
+    def submit_return(self, request, after_sale_no=None):
+        """填写退回物流（仅待寄回阶段）"""
+        after_sale = self.get_object()
+        serializer = AfterSaleReturnSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            after_sale = submit_return_tracking(after_sale, **serializer.validated_data)
+        except ValueError as exc:
+            return APIResponse(code=400, msg=str(exc))
+        return APIResponse(data=AfterSaleSerializer(after_sale).data, msg="退回物流已提交")
