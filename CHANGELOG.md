@@ -98,6 +98,7 @@
 - feat(shop): 实现自动发货与物流轨迹 (c6af123)
 - feat(shop): 订单评价与商品评分 (66aefdd)
 - feat(shop): 售后申请与退款换货流程 (a8321af)
+- feat(shop): 新增订单详情、评价与售后前端页面 (72b7aac)
 
 
 ## fix - 修复
