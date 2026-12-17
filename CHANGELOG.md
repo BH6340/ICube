@@ -175,6 +175,7 @@
 - fix(scripts): 修复备份提交失败并启用 WSL 定时任务 (ab2824f)
 - fix: 修复通知铃铛响应缺 data 字段致前端崩溃 (07a14e5)
 - fix(notifications): 修复通知 WebSocket 与 token 刷新的时序问题 (88c906a)
+- fix(deploy): 重试部署时兜底检测未应用的数据库迁移 (81f7004)
 
 
 ## docs - 文档
