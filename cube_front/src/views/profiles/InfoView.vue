@@ -105,6 +105,14 @@
             <span class="entry-label">我的订单</span>
             <el-tag v-if="orderCount > 0" size="small" type="danger">{{ orderCount }}</el-tag>
           </div>
+          <div class="quick-entry-item" @click="goToAfterSales">
+            <div class="entry-icon after-sale-icon">
+              <el-icon size="24" color="#e6a23c">
+                <RefreshLeft />
+              </el-icon>
+            </div>
+            <span class="entry-label">我的售后</span>
+          </div>
           <div class="quick-entry-item" @click="goToAddresses">
             <div class="entry-icon address-icon">
               <el-icon size="24" color="#67c23a">
@@ -343,6 +351,7 @@ import {
   Document,
   TrendCharts,
   User,
+  RefreshLeft,
 } from '@element-plus/icons-vue'
 import defaultAvatar from '@/assets/default_avatar.svg'
 import ImageCropper from '@/components/ImageCropper.vue'
@@ -574,6 +583,11 @@ const goToOrders = () => {
 // 跳转到地址管理页面
 const goToAddresses = () => {
   router.push('/profiles/addresses')
+}
+
+// 跳转到我的售后页面
+const goToAfterSales = () => {
+  router.push('/profiles/after-sales')
 }
 
 // 跳转到收藏页面
@@ -836,6 +850,9 @@ onMounted(() => {
 }
 .edit-icon {
   background-color: #ecf5ff;
+}
+.after-sale-icon {
+  background-color: #fdf6ec;
 }
 .entry-label {
   font-size: 14px;

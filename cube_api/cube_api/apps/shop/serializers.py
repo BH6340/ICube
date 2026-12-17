@@ -21,6 +21,7 @@
     - **自定义验证**：购物车创建时验证商品上架状态和库存
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -211,14 +212,31 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
     product_name = serializers.CharField(source="product.name", read_only=True)
     product_image = serializers.SerializerMethodField()
+    is_reviewed = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
-        fields = ["id", "product", "product_name", "product_image", "price", "quantity", "selected_spec"]
+        fields = [
+            "id",
+            "product",
+            "product_name",
+            "product_image",
+            "price",
+            "quantity",
+            "selected_spec",
+            "is_reviewed",
+        ]
 
     def get_product_image(self, obj):
         """获取商品缩略图 URL"""
         return build_image_url(obj.product.thumbnail) if obj.product.thumbnail else None
+
+    def get_is_reviewed(self, obj):
+        """是否已评价（依赖 queryset 的 prefetch_related('items__review') 避免额外查询）"""
+        try:
+            return obj.review is not None
+        except Review.DoesNotExist:
+            return False
 
 
 class ShipmentSerializer(serializers.ModelSerializer):
@@ -385,6 +403,7 @@ class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
     shipments = ShipmentSerializer(many=True, read_only=True)
     items_count = serializers.SerializerMethodField()
+    auto_close_at = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -403,11 +422,18 @@ class OrderSerializer(serializers.ModelSerializer):
             "shipped_at",
             "completed_at",
             "auto_confirm_at",
+            "auto_close_at",
         ]
 
     def get_items_count(self, obj):
         """订单商品件数（依赖 queryset 的 prefetch_related 避免额外查询）"""
         return obj.items.count()
+
+    def get_auto_close_at(self, obj):
+        """待付款订单的自动关闭时间（供前端展示支付倒计时）"""
+        if obj.status != "pending":
+            return None
+        return (obj.created_at + timedelta(minutes=settings.SHOP_AUTO_CLOSE_MINUTES)).isoformat()
 
 
 class OrderCreateSerializer(serializers.Serializer):

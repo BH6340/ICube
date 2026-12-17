@@ -245,6 +245,10 @@
               <div class="detail-stats">
                 <span>销量: {{ selectedProduct.sales_count }}</span>
                 <span>库存: {{ selectedProduct.stock }}</span>
+                <span v-if="selectedProduct.rating_count">
+                  评分: {{ Number(selectedProduct.rating_avg || 0).toFixed(1) }}
+                  ({{ selectedProduct.review_count }} 条评价)
+                </span>
               </div>
               <div
                 v-if="selectedProduct.specs && Object.keys(selectedProduct.specs).length"
@@ -280,6 +284,52 @@
             </div>
           </el-col>
         </el-row>
+
+        <div class="product-reviews">
+          <div class="reviews-header">
+            <span class="reviews-title">商品评价（{{ reviewSummary.review_count || 0 }}）</span>
+            <div v-if="reviewSummary.rating_count > 0" class="reviews-rating">
+              <el-rate :model-value="Number(reviewSummary.rating_avg || 0)" disabled allow-half />
+              <span class="rating-value">
+                {{ Number(reviewSummary.rating_avg || 0).toFixed(1) }}
+              </span>
+            </div>
+            <span v-else class="no-rating">暂无评分</span>
+          </div>
+
+          <div v-if="reviewList.length" class="review-list">
+            <div v-for="review in reviewList" :key="review.id" class="review-item">
+              <div class="review-user-row">
+                <el-avatar :size="28" :src="review.user_avatar || ''">
+                  {{ review.user_name?.charAt(0) }}
+                </el-avatar>
+                <span class="review-user">{{ review.user_name }}</span>
+                <el-rate :model-value="review.rating" disabled size="small" />
+                <span class="review-time">{{ formatReviewTime(review.created_at) }}</span>
+              </div>
+              <p v-if="review.content" class="review-content">{{ review.content }}</p>
+              <div v-if="review.images && review.images.length" class="review-images">
+                <el-image
+                  v-for="(img, idx) in review.images"
+                  :key="idx"
+                  :src="img"
+                  :preview-src-list="review.images"
+                  :initial-index="idx"
+                  fit="cover"
+                  class="review-image"
+                  preview-teleported
+                />
+              </div>
+              <div v-if="review.reply" class="review-reply">商家回复：{{ review.reply }}</div>
+            </div>
+            <div v-if="reviewNextUrl" class="reviews-more">
+              <el-button size="small" :loading="reviewsLoadingMore" @click="loadMoreReviews">
+                加载更多评价
+              </el-button>
+            </div>
+          </div>
+          <el-empty v-else description="暂无评价" :image-size="60" />
+        </div>
       </div>
       <template #footer>
         <el-button @click="showDetailDialog = false">关闭</el-button>
@@ -317,7 +367,14 @@ import { ref, computed, onMounted, onUnmounted, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ShoppingBag, ShoppingCart, Filter } from '@element-plus/icons-vue'
-import { getCategories, getProducts, getProductDetail, addToCart, getCart } from '@/api/shop'
+import {
+  getCategories,
+  getProducts,
+  getProductDetail,
+  getProductReviews,
+  addToCart,
+  getCart,
+} from '@/api/shop'
 import { useUserStore } from '@/stores/user'
 import { useCartRefresh } from '@/stores/cart'
 
@@ -347,6 +404,15 @@ const showDetailDialog = ref(false)
 const selectedProduct = ref(null)
 const quantity = ref(1)
 const selectedSpec = reactive({})
+const reviewList = ref([])
+const reviewSummary = ref({
+  rating_avg: 0,
+  rating_count: 0,
+  review_count: 0,
+  distribution: {},
+})
+const reviewNextUrl = ref(null)
+const reviewsLoadingMore = ref(false)
 
 // 移动端相关
 const mobileFilterVisible = ref(false)
@@ -454,10 +520,61 @@ const handleProductClick = async (product) => {
         })
       }
       showDetailDialog.value = true
+      resetReviews()
+      await loadProductReviews(res.data.id, true)
     }
   } catch (error) {
     ElMessage.error('加载商品详情失败')
   }
+}
+
+const resetReviews = () => {
+  reviewList.value = []
+  reviewSummary.value = { rating_avg: 0, rating_count: 0, review_count: 0, distribution: {} }
+  reviewNextUrl.value = null
+}
+
+const extractReviewCursor = (url) => {
+  if (!url) return null
+  const query = url.split('?')[1]
+  if (!query) return null
+  return new URLSearchParams(query).get('cursor')
+}
+
+const loadProductReviews = async (productId, reset = true) => {
+  if (!productId) return
+  if (!reset) reviewsLoadingMore.value = true
+  try {
+    const params = {}
+    if (!reset) {
+      const cursor = extractReviewCursor(reviewNextUrl.value)
+      if (cursor) params.cursor = cursor
+    }
+    const res = await getProductReviews(productId, params)
+    if (res.code === 100) {
+      const data = res.data || {}
+      const results = data.results || []
+      reviewList.value = reset ? results : [...reviewList.value, ...results]
+      reviewSummary.value = data.summary || reviewSummary.value
+      reviewNextUrl.value = data.next || null
+    }
+  } catch (error) {
+    console.error('加载商品评价失败', error)
+  } finally {
+    reviewsLoadingMore.value = false
+  }
+}
+
+const loadMoreReviews = () => {
+  if (!selectedProduct.value || !reviewNextUrl.value) return
+  loadProductReviews(selectedProduct.value.id, false)
+}
+
+const formatReviewTime = (value) => {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString('zh-CN')
 }
 
 const handleAddToCart = async (product) => {
@@ -985,6 +1102,112 @@ onUnmounted(() => {
     flex-direction: column;
     gap: 2px;
   }
+}
+
+.product-reviews {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #ebeef5;
+}
+
+.reviews-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.reviews-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.reviews-rating {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rating-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f56c6c;
+}
+
+.no-rating {
+  font-size: 13px;
+  color: #909399;
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review-item {
+  padding: 12px;
+  background: #fafafa;
+  border-radius: 6px;
+}
+
+.review-user-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.review-user {
+  font-size: 13px;
+  font-weight: 500;
+  color: #303133;
+}
+
+.review-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: #909399;
+}
+
+.review-content {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: #606266;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.review-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.review-image {
+  width: 72px;
+  height: 72px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.review-reply {
+  padding: 8px 10px;
+  background: #fff;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #606266;
+  line-height: 1.5;
+}
+
+.reviews-more {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
 }
 
 /* 商品详情弹窗响应式（全局样式，因 dialog teleport 到 body） */

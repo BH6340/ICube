@@ -261,13 +261,18 @@ class OrderViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        """过滤当前用户的订单，支持状态筛选；预取明细与发货单避免 N+1"""
+        """过滤当前用户的订单，支持状态筛选；预取明细、评价与发货单避免 N+1"""
         queryset = (
-            super().get_queryset().filter(user=self.request.user).prefetch_related("items__product", "shipments")
+            super()
+            .get_queryset()
+            .filter(user=self.request.user)
+            .prefetch_related("items__product", "items__review", "shipments")
         )
         status_param = self.request.query_params.get("status")
         if status_param:
             queryset = queryset.filter(status=status_param)
+        if self.request.query_params.get("after_sale") in ("1", "true"):
+            queryset = queryset.exclude(after_sale_status="")
         return queryset
 
     def retrieve(self, request, *args, **kwargs):
@@ -280,7 +285,9 @@ class OrderViewSet(viewsets.ModelViewSet):
         """
         pk = kwargs.get("pk")
         try:
-            order = Order.objects.prefetch_related("items__product", "shipments").get(order_no=pk, user=request.user)
+            order = Order.objects.prefetch_related("items__product", "items__review", "shipments").get(
+                order_no=pk, user=request.user
+            )
         except Order.DoesNotExist:
             try:
                 order = self.get_object()

@@ -323,3 +323,168 @@ export const setDefaultAddress = (id) => {
     method: 'post',
   })
 }
+
+/**
+ * 获取订单物流轨迹
+ *
+ * @param {number} id - 订单 ID
+ * @returns {Promise<Object>} 响应数据，包含最新发货单与物流节点
+ */
+export const getOrderLogistics = (id) => {
+  return request({
+    url: `/api/shop/orders/${id}/logistics/`,
+    method: 'get',
+  })
+}
+
+/**
+ * 提交订单项评价
+ *
+ * @param {number} orderId - 订单 ID
+ * @param {Object} data - 评价数据
+ * @param {number} data.order_item - 订单项 ID
+ * @param {number} data.rating - 评分（1-5）
+ * @param {string} [data.content] - 评价内容
+ * @param {string[]} [data.images] - 评价图片 URL 列表
+ * @param {boolean} [data.is_anonymous] - 是否匿名
+ * @returns {Promise<Object>} 响应数据，包含创建的评价
+ */
+export const createOrderReview = (orderId, data) => {
+  return request({
+    url: `/api/shop/orders/${orderId}/reviews/`,
+    method: 'post',
+    data,
+  })
+}
+
+/**
+ * 获取商品评价列表与评分汇总
+ *
+ * @param {number} productId - 商品 ID
+ * @param {Object} [params] - 查询参数
+ * @param {string} [params.cursor] - 游标
+ * @returns {Promise<Object>} 响应数据，包含 results 列表与 summary 汇总
+ */
+export const getProductReviews = (productId, params = {}) => {
+  return request({
+    url: `/api/shop/products/${productId}/reviews/`,
+    method: 'get',
+    params,
+  })
+}
+
+/**
+ * 获取当前用户的评价列表
+ *
+ * @param {Object} [params] - 查询参数
+ * @param {string} [params.cursor] - 游标
+ * @returns {Promise<Object>} 响应数据
+ */
+export const getMyReviews = (params = {}) => {
+  return request({
+    url: '/api/shop/reviews/mine/',
+    method: 'get',
+    params,
+  })
+}
+
+/**
+ * 提交售后申请
+ *
+ * @param {number} orderId - 订单 ID
+ * @param {Object} data - 售后数据
+ * @param {number} data.order_item - 订单项 ID
+ * @param {string} data.type - 售后类型（refund_only/return_refund/exchange）
+ * @param {string} data.reason - 售后原因
+ * @param {string} [data.description] - 问题描述
+ * @param {string[]} [data.images] - 凭证图片 URL 列表
+ * @param {number|string} [data.refund_amount] - 申请退款金额
+ * @returns {Promise<Object>} 响应数据，包含创建的售后单
+ */
+export const createAfterSale = (orderId, data) => {
+  return request({
+    url: `/api/shop/orders/${orderId}/after-sales/`,
+    method: 'post',
+    data,
+  })
+}
+
+/**
+ * 获取当前用户的售后单列表（游标分页）
+ *
+ * @param {Object} [params] - 查询参数
+ * @param {string} [params.status] - 售后状态过滤
+ * @param {string} [params.cursor] - 游标
+ * @returns {Promise<Object>} 响应数据，包含 next/previous/results
+ */
+export const getAfterSales = (params = {}) => {
+  return request({
+    url: '/api/shop/after-sales/',
+    method: 'get',
+    params,
+  })
+}
+
+/**
+ * 获取售后单详情（按售后单号）
+ *
+ * @param {string} afterSaleNo - 售后单号
+ * @returns {Promise<Object>} 响应数据，包含售后详情与进度节点
+ */
+export const getAfterSaleDetail = (afterSaleNo) => {
+  return request({
+    url: `/api/shop/after-sales/${afterSaleNo}/`,
+    method: 'get',
+  })
+}
+
+/**
+ * 撤销售后申请
+ *
+ * @param {string} afterSaleNo - 售后单号
+ * @returns {Promise<Object>} 响应数据，包含更新后的售后单
+ */
+export const cancelAfterSale = (afterSaleNo) => {
+  return request({
+    url: `/api/shop/after-sales/${afterSaleNo}/cancel/`,
+    method: 'post',
+  })
+}
+
+/**
+ * 填写退回物流
+ *
+ * @param {string} afterSaleNo - 售后单号
+ * @param {Object} data - 退回物流信息
+ * @param {string} data.return_company - 物流公司
+ * @param {string} data.return_tracking_no - 运单号
+ * @returns {Promise<Object>} 响应数据，包含更新后的售后单
+ */
+export const submitAfterSaleReturn = (afterSaleNo, data) => {
+  return request({
+    url: `/api/shop/after-sales/${afterSaleNo}/return/`,
+    method: 'post',
+    data,
+  })
+}
+
+/**
+ * 上传评价/售后凭证图片
+ *
+ * 复用论坛图片上传接口，返回图片 URL 供评价与售后提交使用。
+ *
+ * @param {File} file - 图片文件
+ * @returns {Promise<Object>} 响应数据，image 字段包含 image_url
+ */
+export const uploadShopImage = (file) => {
+  const formData = new FormData()
+  formData.append('image', file)
+  return request({
+    url: '/api/forum/posts/upload_image/',
+    method: 'post',
+    data: formData,
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  })
+}

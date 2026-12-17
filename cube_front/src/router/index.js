@@ -25,9 +25,14 @@
  *     - /shop/checkout: 结算页（需登录）
  *     - /shop/pay/callback: 支付回调
  *     - /shop/pay/:orderNo: 支付页面（需登录）
+ *     - /shop/order/:orderNo: 订单详情（需登录）
+ *     - /shop/review/:orderItemId: 订单评价（需登录）
+ *     - /shop/after-sale/apply/:orderItemId: 申请售后（需登录）
  *     - /profiles/info: 个人信息
  *     - /profiles/collections: 收藏列表
  *     - /profiles/orders: 订单列表
+ *     - /profiles/after-sales: 我的售后（需登录）
+ *     - /profiles/after-sales/:afterSaleNo: 售后详情（需登录）
  *     - /profiles/posts: 我的帖子
  *     - /profiles/data: 数据统计
  *   - /login: 登录页（独立，不含导航栏）
@@ -182,6 +187,24 @@ const router = createRouter({
           meta: { requiresAuth: true, title: '支付' },
         },
         {
+          path: 'shop/order/:orderNo',
+          name: 'shopOrderDetail',
+          component: () => import('@/views/shop/OrderDetailView.vue'),
+          meta: { requiresAuth: true, title: '订单详情' },
+        },
+        {
+          path: 'shop/review/:orderItemId',
+          name: 'shopReview',
+          component: () => import('@/views/shop/ReviewView.vue'),
+          meta: { requiresAuth: true, title: '评价订单' },
+        },
+        {
+          path: 'shop/after-sale/apply/:orderItemId',
+          name: 'shopAfterSaleApply',
+          component: () => import('@/views/shop/AfterSaleApplyView.vue'),
+          meta: { requiresAuth: true, title: '申请售后' },
+        },
+        {
           path: 'profiles/info',
           name: 'profileInfo',
           component: () => import('@/views/profiles/InfoView.vue'),
@@ -198,6 +221,18 @@ const router = createRouter({
           name: 'profileOrders',
           component: () => import('@/views/profiles/OrderView.vue'),
           meta: { requiresAuth: true, title: '我的订单' },
+        },
+        {
+          path: 'profiles/after-sales',
+          name: 'profileAfterSales',
+          component: () => import('@/views/profiles/AfterSaleView.vue'),
+          meta: { requiresAuth: true, title: '我的售后' },
+        },
+        {
+          path: 'profiles/after-sales/:afterSaleNo',
+          name: 'profileAfterSaleDetail',
+          component: () => import('@/views/profiles/AfterSaleDetailView.vue'),
+          meta: { requiresAuth: true, title: '售后详情' },
         },
         {
           path: 'profiles/posts',
