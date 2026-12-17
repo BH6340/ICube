@@ -221,6 +221,25 @@ rollback_database() {
     pass "数据库已恢复"
 }
 
+# ============================== 镜像构建（带镜像源异常兜底） ==============================
+# 为什么这样写：docker.1ms.run 等镜像源偶发 5xx，--pull 拉取基础镜像元数据会直接中断构建；
+# 先重试 3 次，仍失败则回退使用本地缓存基础镜像构建，避免部署被镜像源抖动阻塞
+build_service_image() {
+    local service="$1"
+    local attempt
+    for attempt in 1 2 3; do
+        if docker compose build --pull "$service"; then
+            return 0
+        fi
+        warn "$service 镜像带 --pull 构建失败（第 ${attempt}/3 次），可能为镜像源异常"
+        if [ "$attempt" -lt 3 ]; then
+            sleep 5
+        fi
+    done
+    warn "带 --pull 构建连续失败，回退使用本地缓存基础镜像构建 $service"
+    docker compose build "$service"
+}
+
 # ============================== 代码回滚 ==============================
 # 将代码重置到目标 commit，并重新构建启动服务
 # 注意：不递归调用脚本本身，避免 git pull 把代码拉回坏版本
@@ -385,7 +404,7 @@ fi
 if [ "$FASTAPI_ONLY" = true ]; then
     echo ""
     info "[快速模式] 重建并重启 fastapi 服务..."
-    docker compose build --pull fastapi
+    build_service_image fastapi
     docker compose up -d --force-recreate fastapi
     pass "fastapi 服务已更新"
     docker compose ps
@@ -429,7 +448,7 @@ if [ "$CHANGE_FASTAPI" -gt 0 ] || [ "$FORCE_ALL" = true ]; then
     else
         info "[强制模式] 重建 fastapi 镜像"
     fi
-    docker compose build --pull fastapi
+    build_service_image fastapi
     docker compose up -d --force-recreate fastapi
     pass "fastapi 容器已重建并重启"
 fi
@@ -532,7 +551,7 @@ if [ "$CHANGE_BACK" -gt 0 ] || [ "$CHANGE_MIGR" -gt 0 ] || [ "$CHANGE_COMPOSE" -
     else
         warn "检测到后端/migration/compose 变更，重建 api 镜像并重启容器"
     fi
-    docker compose build --pull api
+    build_service_image api
     sync_celery_images
     docker compose up -d --force-recreate api celery_worker celery_beat
     reload_nginx
