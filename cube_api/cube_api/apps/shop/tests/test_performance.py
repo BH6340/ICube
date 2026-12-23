@@ -19,6 +19,7 @@ from apps.shop.services import (
 )
 from apps.shop.tasks import reconcile_payments
 from apps.shop.tests.base import ShopAPITestCase
+from django.core.management import call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -158,6 +159,23 @@ class ProductCacheTest(ShopAPITestCase):
         third = self.client.get(url).data["data"]["summary"]
         self.assertEqual(third["rating_count"], 2)
         self.assertEqual(third["rating_avg"], 5.0)
+
+    def test_clear_shop_cache_command(self):
+        """管理命令能清理直接改库后残留的商品与分类缓存"""
+        product_url = f"/api/shop/products/{self.product.id}/"
+        category_url = "/api/shop/categories/"
+        self.client.get(product_url)
+        self.client.get(category_url)
+
+        Product.objects.filter(pk=self.product.pk).update(name="命令清理后商品名")
+        ProductCategory.objects.filter(pk=self.category.pk).update(name="命令清理后分类名")
+        self.assertEqual(self.client.get(product_url).data["data"]["name"], "三阶魔方")
+        self.assertEqual(self.client.get(category_url).data["data"][0]["name"], "魔方商品")
+
+        call_command("clear_shop_cache")
+
+        self.assertEqual(self.client.get(product_url).data["data"]["name"], "命令清理后商品名")
+        self.assertEqual(self.client.get(category_url).data["data"][0]["name"], "命令清理后分类名")
 
     def test_review_invalidates_product_cache(self):
         """评价提交后商品详情缓存失效，评分统计更新"""
