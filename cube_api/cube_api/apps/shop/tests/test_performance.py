@@ -11,8 +11,12 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
-from apps.shop.models import Order, OrderItem, PaymentRecord, Product
-from apps.shop.services import invalidate_product_cache
+from apps.shop.models import Order, OrderItem, PaymentRecord, Product, ProductCategory
+from apps.shop.services import (
+    invalidate_category_cache,
+    invalidate_product_cache,
+    invalidate_review_summary_cache,
+)
 from apps.shop.tasks import reconcile_payments
 from apps.shop.tests.base import ShopAPITestCase
 from django.db import connection
@@ -116,6 +120,45 @@ class ProductCacheTest(ShopAPITestCase):
         self.assertEqual(len(ctx_more.captured_queries), base_queries)
         self.assertLessEqual(base_queries, 8)
 
+    def test_category_cache_hit_and_invalidation(self):
+        """商品分类树缓存命中，版本失效或分类保存后更新"""
+        url = "/api/shop/categories/"
+        first = self.client.get(url).data["data"]
+        self.assertEqual(first[0]["name"], "魔方商品")
+
+        # 绕过信号直接改库，验证命中缓存
+        ProductCategory.objects.filter(pk=self.category.pk).update(name="分类缓存旧名")
+        second = self.client.get(url).data["data"]
+        self.assertEqual(second[0]["name"], "魔方商品")
+
+        invalidate_category_cache()
+        third = self.client.get(url).data["data"]
+        self.assertEqual(third[0]["name"], "分类缓存旧名")
+
+        # 正常保存分类通过信号失效缓存
+        category = ProductCategory.objects.get(pk=self.category.pk)
+        category.name = "魔方配件"
+        category.save()
+        fourth = self.client.get(url).data["data"]
+        self.assertEqual(fourth[0]["name"], "魔方配件")
+
+    def test_review_summary_cache_hit_and_invalidation(self):
+        """评价评分汇总缓存命中，版本失效后重新统计"""
+        url = f"/api/shop/products/{self.product.id}/reviews/"
+        first = self.client.get(url).data["data"]["summary"]
+        self.assertEqual(first["rating_count"], 0)
+        self.assertEqual(first["distribution"]["5"], 0)
+
+        # 绕过信号直接改库，验证命中缓存
+        Product.objects.filter(pk=self.product.pk).update(rating_sum=10, rating_count=2, review_count=2)
+        second = self.client.get(url).data["data"]["summary"]
+        self.assertEqual(second["rating_count"], 0)
+
+        invalidate_review_summary_cache()
+        third = self.client.get(url).data["data"]["summary"]
+        self.assertEqual(third["rating_count"], 2)
+        self.assertEqual(third["rating_avg"], 5.0)
+
     def test_review_invalidates_product_cache(self):
         """评价提交后商品详情缓存失效，评分统计更新"""
         order = self.create_test_order(status="completed", total_amount=self.product.price)
@@ -142,6 +185,10 @@ class ProductCacheTest(ShopAPITestCase):
         self.assertEqual(after["rating_count"], 1)
         self.assertEqual(after["review_count"], 1)
         self.assertEqual(float(after["rating_avg"]), 5.0)
+
+        summary = self.client.get(f"/api/shop/products/{self.product.id}/reviews/").data["data"]["summary"]
+        self.assertEqual(summary["rating_count"], 1)
+        self.assertEqual(summary["distribution"]["5"], 1)
 
 
 class ReconcilePaymentsTaskTest(ShopAPITestCase):

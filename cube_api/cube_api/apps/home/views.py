@@ -12,6 +12,7 @@
 import json
 import os
 
+from django.core.cache import cache
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
@@ -19,6 +20,7 @@ from utils.common_response import APIResponse
 
 from .models import Banner, NavigationMenu
 from .serializers import BannerSerializer, NavigationMenuSerializer
+from .services import BANNER_CACHE_KEY, BANNER_CACHE_TTL, MENU_CACHE_KEY, MENU_CACHE_TTL
 
 
 class NavigationMenuViewSet(viewsets.ReadOnlyModelViewSet):
@@ -38,10 +40,16 @@ class NavigationMenuViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [AllowAny]
 
     def list(self, request, *args, **kwargs):
-        """获取导航菜单列表"""
+        """获取导航菜单列表，缓存 30 分钟，菜单变更后自动失效"""
+        cached = cache.get(MENU_CACHE_KEY)
+        if cached is not None:
+            return APIResponse(code=100, msg="获取成功", data=cached)
+
         queryset = self.get_queryset()
         serializer = self.get_serializer(queryset, many=True)
-        return APIResponse(code=100, msg="获取成功", data=serializer.data)
+        data = serializer.data
+        cache.set(MENU_CACHE_KEY, data, timeout=MENU_CACHE_TTL)
+        return APIResponse(code=100, msg="获取成功", data=data)
 
 
 class BannerViewSet(viewsets.ReadOnlyModelViewSet):
@@ -62,10 +70,16 @@ class BannerViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [AllowAny]
 
     def list(self, request, *args, **kwargs):
-        """获取轮播图列表"""
+        """获取轮播图列表，缓存 10 分钟，轮播图变更后自动失效"""
+        cached = cache.get(BANNER_CACHE_KEY)
+        if cached is not None:
+            return APIResponse(code=100, msg="获取成功", data=cached)
+
         queryset = self.get_queryset()
         serializer = self.get_serializer(queryset, many=True, context={"request": request})
-        return APIResponse(code=100, msg="获取成功", data=serializer.data)
+        data = serializer.data
+        cache.set(BANNER_CACHE_KEY, data, timeout=BANNER_CACHE_TTL)
+        return APIResponse(code=100, msg="获取成功", data=data)
 
 
 class AppVersionView(APIView):

@@ -296,6 +296,14 @@ def invalidate_product_cache_on_change(sender, instance, **kwargs):
     invalidate_product_cache()
 
 
+@receiver([post_save, post_delete], sender=ProductCategory)
+def invalidate_category_cache_on_change(sender, instance, **kwargs):
+    """商品分类保存或删除后使分类树缓存失效"""
+    from .services import invalidate_category_cache
+
+    invalidate_category_cache()
+
+
 class Shipment(models.Model):
     """
     物流发货记录模型
@@ -519,3 +527,11 @@ class PaymentRecord(models.Model):
 
     def __str__(self):
         return f"{self.order.order_no} - {self.amount}"
+
+
+@receiver([post_save, post_delete], sender=Review)
+def invalidate_review_summary_cache_on_change(sender, instance, **kwargs):
+    """评价保存或删除后使评分汇总缓存失效（覆盖 Admin 编辑/删除兜底）"""
+    from .services import invalidate_review_summary_cache
+
+    invalidate_review_summary_cache()

@@ -55,6 +55,7 @@ from .serializers import (
     ShipmentSerializer,
 )
 from .services import (
+    CATEGORY_TTL,
     PRODUCT_DETAIL_TTL,
     PRODUCT_LIST_TTL,
     PRODUCT_LIST_TTL_JITTER,
@@ -62,6 +63,7 @@ from .services import (
     confirm_receipt,
     create_after_sale,
     create_review,
+    get_category_cache_version,
     get_logistics_trajectory,
     get_product_cache_version,
     get_review_summary,
@@ -86,9 +88,17 @@ class ProductCategoryViewSet(viewsets.ReadOnlyModelViewSet):
     pagination_class = None
 
     def list(self, request, *args, **kwargs):
+        """获取商品分类树，缓存 10 分钟，分类变更时版本号失效"""
+        cache_key = f"shop:category:tree:{get_category_cache_version()}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return APIResponse(data=cached)
+
         queryset = self.filter_queryset(self.get_queryset())
         serializer = self.get_serializer(queryset, many=True)
-        return APIResponse(data=serializer.data)
+        data = serializer.data
+        cache.set(cache_key, data, timeout=CATEGORY_TTL)
+        return APIResponse(data=data)
 
 
 class ProductViewSet(viewsets.ReadOnlyModelViewSet):

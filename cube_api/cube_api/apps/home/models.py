@@ -11,6 +11,8 @@
 """
 
 from django.db import models
+from django.db.models.signals import post_delete, post_save
+from django.dispatch import receiver
 
 
 class NavigationMenu(models.Model):
@@ -78,3 +80,19 @@ class Banner(models.Model):
 
     def __str__(self):
         return self.title
+
+
+@receiver([post_save, post_delete], sender=NavigationMenu)
+def clear_navigation_menu_cache_on_change(sender, instance, **kwargs):
+    """导航菜单保存或删除后清理导航缓存"""
+    from .services import clear_navigation_menu_cache
+
+    clear_navigation_menu_cache()
+
+
+@receiver([post_save, post_delete], sender=Banner)
+def clear_banner_cache_on_change(sender, instance, **kwargs):
+    """轮播图保存或删除后清理轮播缓存"""
+    from .services import clear_banner_cache
+
+    clear_banner_cache()

@@ -52,6 +52,14 @@ PRODUCT_DETAIL_TTL = 600  # 商品详情缓存 10 分钟
 PRODUCT_LIST_TTL = 300  # 商品列表缓存 5 分钟
 PRODUCT_LIST_TTL_JITTER = 60  # 列表缓存过期随机抖动上限（秒）
 
+# 商品分类树缓存
+CATEGORY_CACHE_VERSION_KEY = "shop:category:version"
+CATEGORY_TTL = 600  # 分类树缓存 10 分钟
+
+# 评价汇总缓存
+REVIEW_SUMMARY_VERSION_KEY = "shop:review:summary:version"
+REVIEW_SUMMARY_TTL = 600  # 评价评分汇总缓存 10 分钟
+
 
 def get_product_cache_version():
     """获取商品缓存版本号，未初始化时返回 0"""
@@ -61,6 +69,26 @@ def get_product_cache_version():
 def invalidate_product_cache():
     """商品数据变更后更新缓存版本号，使商品详情与列表缓存失效"""
     cache.set(PRODUCT_CACHE_VERSION_KEY, uuid.uuid4().hex[:12], timeout=None)
+
+
+def get_category_cache_version():
+    """获取商品分类缓存版本号，未初始化时返回 0"""
+    return cache.get(CATEGORY_CACHE_VERSION_KEY) or "0"
+
+
+def invalidate_category_cache():
+    """商品分类变更后更新缓存版本号，使分类树缓存失效"""
+    cache.set(CATEGORY_CACHE_VERSION_KEY, uuid.uuid4().hex[:12], timeout=None)
+
+
+def get_review_summary_cache_version():
+    """获取评价汇总缓存版本号，未初始化时返回 0"""
+    return cache.get(REVIEW_SUMMARY_VERSION_KEY) or "0"
+
+
+def invalidate_review_summary_cache():
+    """评价新增或删除后更新缓存版本号，使评分汇总缓存失效"""
+    cache.set(REVIEW_SUMMARY_VERSION_KEY, uuid.uuid4().hex[:12], timeout=None)
 
 
 def _log_status(order, from_status, to_status, operator="system", remark=""):
@@ -354,6 +382,7 @@ def create_review(order, *, order_item_id, rating, content="", images=None, is_a
         review_count=F("review_count") + 1,
     )
     invalidate_product_cache()
+    invalidate_review_summary_cache()
 
     logger.info("订单评价已提交: order_no={}, order_item_id={}, rating={}", locked.order_no, order_item_id, rating)
     return review
@@ -371,17 +400,24 @@ def get_review_summary(product):
     Returns:
         dict: rating_avg / rating_count / review_count / distribution（5~1 星各档数量）
     """
+    cache_key = f"shop:review:summary:{get_review_summary_cache_version()}:{product.id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     rows = Review.objects.filter(product=product).values("rating").annotate(total=Count("id"))
     distribution = {str(star): 0 for star in range(5, 0, -1)}
     for row in rows:
         distribution[str(row["rating"])] = row["total"]
 
-    return {
+    summary = {
         "rating_avg": product.rating_avg,
         "rating_count": product.rating_count,
         "review_count": product.review_count,
         "distribution": distribution,
     }
+    cache.set(cache_key, summary, timeout=REVIEW_SUMMARY_TTL)
+    return summary
 
 
 # 售后单进行中的状态：同一订单项同时只允许存在一条
