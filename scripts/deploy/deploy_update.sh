@@ -221,22 +221,11 @@ rollback_database() {
     pass "数据库已恢复"
 }
 
-# ============================== 镜像构建（带镜像源异常兜底） ==============================
-# 为什么这样写：docker.1ms.run 等镜像源偶发 5xx，--pull 拉取基础镜像元数据会直接中断构建；
-# 先重试 3 次，仍失败则回退使用本地缓存基础镜像构建，避免部署被镜像源抖动阻塞
+# ============================== 镜像构建 ==============================
+# 默认不带 --pull：本地已有基础镜像时直接复用，避免每次部署都访问镜像源解析元数据；
+# 本地缺少基础镜像时 BuildKit 会自动拉取，无需额外处理
 build_service_image() {
     local service="$1"
-    local attempt
-    for attempt in 1 2 3; do
-        if docker compose build --pull "$service"; then
-            return 0
-        fi
-        warn "$service 镜像带 --pull 构建失败（第 ${attempt}/3 次），可能为镜像源异常"
-        if [ "$attempt" -lt 3 ]; then
-            sleep 5
-        fi
-    done
-    warn "带 --pull 构建连续失败，回退使用本地缓存基础镜像构建 $service"
     docker compose build "$service"
 }
 
