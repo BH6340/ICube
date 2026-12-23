@@ -179,6 +179,8 @@
 - fix(notifications): 修复通知 WebSocket 与 token 刷新的时序问题 (88c906a)
 - fix(deploy): 重试部署时兜底检测未应用的数据库迁移 (81f7004)
 - fix(deploy): 镜像构建失败时重试并回退本地缓存基础镜像 (cd49625)
+- fix(notifications): 补全商城通知文案并支持点击跳转 (3d9535c)
+- fix(deploy): 默认不再强制拉取基础镜像 (0599af7)
 
 
 ## docs - 文档
