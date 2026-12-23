@@ -1,6 +1,7 @@
 <template>
   <!-- 通知铃铛组件：点击展开通知列表 -->
   <el-popover
+    v-model:visible="visible"
     placement="bottom-end"
     :width="360"
     trigger="click"
@@ -37,7 +38,7 @@
             <el-avatar :size="36" :src="item.actor_avatar_url || defaultAvatar" />
             <div class="item-content">
               <div class="item-text">
-                <span class="actor-name">{{ item.actor_username }}</span>
+                <span v-if="item.actor_username" class="actor-name">{{ item.actor_username }}</span>
                 {{ getNotificationText(item) }}
               </div>
               <div class="item-time">{{ formatTime(item.created_at) }}</div>
@@ -63,20 +64,23 @@
  * 功能：
  *   1. 显示未读消息数徽标
  *   2. 点击展开通知列表
- *   3. 单条点击标记已读
+ *   3. 单条点击标记已读并跳转到对应业务页面
  *   4. 全部标记已读
  *   5. WebSocket 实时更新未读数
  */
 
-import { computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { Bell } from '@element-plus/icons-vue'
 import { useNotificationStore } from '@/stores/notification'
 import { useUserStore } from '@/stores/user'
 import defaultAvatar from '@/assets/default_avatar.svg'
 
+const router = useRouter()
 const notificationStore = useNotificationStore()
 const userStore = useUserStore()
 
+const visible = ref(false)
 const unreadCount = computed(() => notificationStore.unreadCount)
 const list = computed(() => notificationStore.list)
 const loading = computed(() => notificationStore.loading)
@@ -85,14 +89,58 @@ const loading = computed(() => notificationStore.loading)
  * 根据通知类型生成展示文本
  */
 const getNotificationText = (item) => {
+  const extra = item.extra || {}
+  const orderNo = extra.order_no || ''
+  const afterSaleNo = extra.after_sale_no || ''
   const map = {
     like_post: '赞了你的帖子',
     comment_post: '评论了你的帖子',
     like_comment: '赞了你的评论',
     collect_post: '收藏了你的帖子',
     follow: '关注了你',
+    order_paid: `订单 ${orderNo} 已付款`,
+    order_shipped: extra.tracking_no
+      ? `订单 ${orderNo} 已发货，运单号 ${extra.tracking_no}`
+      : `订单 ${orderNo} 已发货`,
+    order_completed: `订单 ${orderNo} 已完成`,
+    order_refunded: `订单 ${orderNo} 已退款${extra.amount ? ` ¥${extra.amount}` : ''}`,
+    after_sale_approved: `售后单 ${afterSaleNo} 已通过审核`,
+    after_sale_rejected: `售后单 ${afterSaleNo} 已被拒绝`,
+    after_sale_refunded: `售后单 ${afterSaleNo} 退款成功${extra.amount ? ` ¥${extra.amount}` : ''}`,
+    after_sale_reshipped: `售后单 ${afterSaleNo} 已换货重发，运单号 ${extra.tracking_no || ''}`,
   }
   return map[item.type] || '有新通知'
+}
+
+/**
+ * 根据通知类型生成跳转路径
+ */
+const getNotificationRoute = (item) => {
+  const extra = item.extra || {}
+  switch (item.type) {
+    case 'like_post':
+    case 'comment_post':
+    case 'collect_post':
+      return item.target_id ? `/forum/post/${item.target_id}` : '/forum'
+    case 'like_comment':
+      return extra.post_id ? `/forum/post/${extra.post_id}` : '/forum'
+    case 'follow':
+      return item.actor_username ? `/users/${item.actor_username}` : '/users'
+    case 'order_paid':
+    case 'order_shipped':
+    case 'order_completed':
+    case 'order_refunded':
+      return extra.order_no ? `/shop/order/${extra.order_no}` : '/profiles/orders'
+    case 'after_sale_approved':
+    case 'after_sale_rejected':
+    case 'after_sale_refunded':
+    case 'after_sale_reshipped':
+      return extra.after_sale_no
+        ? `/profiles/after-sales/${extra.after_sale_no}`
+        : '/profiles/after-sales'
+    default:
+      return null
+  }
 }
 
 /**
@@ -126,7 +174,11 @@ const handleItemClick = (item) => {
   if (!item.is_read) {
     notificationStore.markRead(item.id)
   }
-  // TODO: 根据类型跳转到对应页面
+  const path = getNotificationRoute(item)
+  if (path) {
+    visible.value = false
+    router.push(path)
+  }
 }
 
 /**

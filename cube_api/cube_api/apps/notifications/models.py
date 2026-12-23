@@ -9,6 +9,8 @@
     - like_comment: 评论被点赞
     - collect_post: 帖子被收藏
     - follow: 收到新关注
+    - order_paid / order_shipped / order_completed / order_refunded: 商城订单状态通知
+    - after_sale_approved / after_sale_rejected / after_sale_refunded / after_sale_reshipped: 商城售后状态通知
 
 设计特点：
     - 使用 GenericRelation 思路，用 type + 关联 ID 区分不同来源
@@ -36,6 +38,14 @@ class Notification(models.Model):
         ("like_comment", "评论点赞"),
         ("collect_post", "帖子收藏"),
         ("follow", "新关注"),
+        ("order_paid", "订单已付款"),
+        ("order_shipped", "订单已发货"),
+        ("order_completed", "订单已完成"),
+        ("order_refunded", "订单已退款"),
+        ("after_sale_approved", "售后已通过"),
+        ("after_sale_rejected", "售后已拒绝"),
+        ("after_sale_refunded", "售后退款成功"),
+        ("after_sale_reshipped", "换货已重发"),
     ]
 
     recipient = models.ForeignKey(

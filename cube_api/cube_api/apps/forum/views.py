@@ -595,7 +595,7 @@ class CommentViewSet(viewsets.ModelViewSet):
                 type="like_comment",
                 actor_id=request.user.id,
                 target_id=comment.id,
-                extra={"comment_preview": comment.content[:80]},
+                extra={"comment_preview": comment.content[:80], "post_id": comment.post_id},
             )
 
         return APIResponse(**result)
