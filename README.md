@@ -310,19 +310,24 @@ cube_api/
 │   │   │   ├── management/commands/import_formulas_json.py  # JSON 批量导入公式
 │   │   │   └── urls.py          # 公式 API 路由
 │   │   ├── shop/                # 商城系统
-│   │   │   ├── models.py        # Product, Cart, Order, OrderItem
-│   │   │   ├── views.py         # 商品 CRUD、购物车、订单管理
+│   │   │   ├── models.py        # Product/ProductCategory/Cart/Order/OrderItem/Shipment/OrderStatusLog/Review/AfterSale/PaymentRecord/Address
+│   │   │   ├── views.py         # 商品、购物车、订单、评价、售后接口（含缓存读取）
+│   │   │   ├── services.py      # 订单/物流/评价/售后状态机、支付落库、缓存版本号
+│   │   │   ├── tasks.py         # 超时取消、自动发货、自动确认收货、支付对账
 │   │   │   ├── serializers.py   # 商城序列化器
-│   │   │   ├── alipay_config.py # 支付宝支付配置
+│   │   │   ├── pagination.py    # 评价/售后游标分页
+│   │   │   ├── admin.py         # 商品/订单/评价/售后后台（走服务层+缓存失效）
+│   │   │   ├── alipay_config.py # 支付宝支付、查询、退款配置
+│   │   │   ├── management/commands/clear_shop_cache.py  # 清理商城/首页缓存版本
 │   │   │   └── keys/            # 支付宝密钥文件
-│   │   └── timer/               # 计时器模块
-│   │       ├── models.py        # TimerRecord + SmartCubeDevice
-│   │       ├── views.py         # 计时记录 CRUD + 设备 CRUD + stats/trend
-│   │       ├── serializers.py   # 计时记录 + 设备序列化器
-│   │       ├── admin.py         # Badge 标签 + 时间格式化
-│   │       └── urls.py          # records + devices 路由
+│   │   ├── timer/               # 计时器模块
+│   │   │   ├── models.py        # TimerRecord + SmartCubeDevice
+│   │   │   ├── views.py         # 计时记录 CRUD + 设备 CRUD + stats/trend
+│   │   │   ├── serializers.py   # 计时记录 + 设备序列化器
+│   │   │   ├── admin.py         # Badge 标签 + 时间格式化
+│   │   │   └── urls.py          # records + devices 路由
 │   │   └── notifications/       # 通知系统
-│   │       ├── models.py        # Notification 模型（5 种类型）
+│   │       ├── models.py        # Notification 模型（13 种类型：社交/订单/售后）
 │   │       ├── views.py         # 通知列表、标记已读、未读计数
 │   │       ├── consumers.py     # WebSocket 消费者（实时推送）
 │   │       ├── tasks.py         # 通知推送异步任务
@@ -392,6 +397,7 @@ cube_front/
 │   │   │   ├── MarkdownEditor.vue
 │   │   │   └── TagSelector.vue
 │   │   ├── ImageCropper.vue     # 图片裁剪组件（1:1、滚轮缩放、防抖拖拽）
+│   │   ├── NotificationBell.vue # 通知铃铛（未读角标、通知列表、点击跳转）
 │   │   ├── Header.vue           # 顶部导航栏
 │   │   ├── Footer.vue           # 页脚
 │   │   └── Main.vue             # 首页主内容
@@ -407,8 +413,9 @@ cube_front/
 │   │   ├── PayView.vue          # 支付页
 │   │   ├── LoginView.vue        # 登录页
 │   │   ├── RegisterView.vue     # 注册页
+│   │   ├── shop/                # 订单详情 OrderDetailView、评价 ReviewView、售后申请 AfterSaleApplyView
 │   │   ├── forum/               # 论坛页面
-│   │   ├── profiles/            # 个人中心
+│   │   ├── profiles/            # 个人中心（订单、售后列表/详情等）
 │   │   └── tutorial/            # 教程页面（层先法/CFOP/OLL/PLL）
 │   ├── stores/                  # Pinia 状态管理
 │   ├── api/                     # API 接口封装
@@ -543,11 +550,14 @@ ICube/
 - 教程导航：列表页含学习路径流程图、热门教程卡片、CFOP 进阶分类，页面间互相导航
 
 ### 5. 商城系统
-- 商品管理：列表、分类、详情
+- 商品管理：分类树、列表、详情、评分汇总，商品/分类/评价汇总使用版本号缓存
 - 购物车：添加、修改数量、删除
-- 订单管理：创建（原子扣减库存）、列表、详情
-- 支付宝支付：集成支付接口，支持异步回调
-- 订单状态：待支付 → 已支付 → 已发货 → 已完成
+- 订单管理：创建（原子扣减库存、行锁幂等）、列表（预取防 N+1）、详情、超时自动取消
+- 支付宝支付：支付、异步回调、主动同步、退款接口，定时对账补偿漏回调订单
+- 履约流程：支付后自动模拟发货、物流轨迹时间轴、手动/定时自动确认收货
+- 订单评价：订单项五星评分、文字、最多 9 图、匿名评价，商品评价列表游标分页
+- 售后服务：仅退款 / 退货退款 / 换货，支持申请、撤销、寄回物流、审核、退款、换货重发与进度节点
+- 订单状态：待支付 → 已支付 → 已发货 → 已完成，支持已取消 / 已退款与售后状态流转
 
 ### 6. 计时器
 - 精确毫秒级计时，支持单次和多次计时
@@ -570,11 +580,11 @@ ICube/
 - 轮播图系统：后台动态管理，渐变遮罩、悬停暂停、图片加载占位符
 
 ### 9. 通知系统
-- 5 种通知类型：评论、点赞、关注、系统、订单
-- WebSocket 实时推送：Django Channels + Redis Channel Layer，新通知即时送达
+- 13 种通知类型：5 种社交（帖子点赞/评论/收藏、评论点赞、关注）+ 4 种订单（已付款/已发货/已完成/已退款）+ 4 种售后（通过/拒绝/退款成功/换货重发）
+- WebSocket 实时推送：Django Channels + Redis Channel Layer，新通知即时送达；握手校验 JWT 黑名单与用户状态，认证失败 4001、登出主动断开 4002
 - 未读计数：Redis 缓存，铃铛组件实时显示红点
 - 通知管理：列表查看、标记已读、全部已读
-- 前端铃铛组件：NotificationBell 下拉面板，分页加载
+- 前端铃铛组件：NotificationBell 下拉面板，完整文案映射，点击按类型跳转帖子/用户/订单/售后页面
 
 ---
 
@@ -595,8 +605,10 @@ ICube/
 | accounts | UserAdmin | 头像预览、状态 Badge、批量禁用/解冻 |
 | forum | PostAdmin | 状态 Badge、置顶/精华标记、批量操作 |
 | forum | ReportAdmin | 举报原因 Badge、批量处理/驳回 |
-| shop | ProductAdmin | 缩略图预览、库存 Badge、批量上架/下架 |
-| shop | OrderAdmin | 订单状态 Badge、批量发货/完成 |
+| shop | ProductAdmin | 缩略图预览、库存 Badge、批量上架/下架（显式失效商品缓存） |
+| shop | OrderAdmin | 订单状态 Badge、批量发货/完成（走服务层） |
+| shop | ReviewAdmin | 评价管理、评分/图片展示、商家回复 |
+| shop | AfterSaleAdmin | 售后单类型/状态 Badge、审核/退款/换货重发操作 |
 | formula | FormulaAdmin | 公式缩略图预览、难度分级展示 |
 | home | BannerAdmin | 图片预览、状态 Badge、批量启用/禁用 |
 
@@ -748,12 +760,24 @@ ICube/
 | `/api/shop/orders/` | GET/POST | 订单列表/创建订单（原子扣减库存） |
 | `/api/shop/orders/{id}/` | GET | 订单详情 |
 | `/api/shop/orders/{id}/pay/` | PUT | 获取支付宝支付链接 |
+| `/api/shop/orders/{id}/sync/` | POST | 主动同步支付宝交易状态 |
 | `/api/shop/orders/{id}/cancel/` | PUT | 取消订单 |
 | `/api/shop/orders/{id}/complete/` | PUT | 确认收货 |
+| `/api/shop/orders/{id}/logistics/` | GET | 订单物流轨迹 |
+| `/api/shop/orders/{id}/reviews/` | POST | 提交订单项评价 |
+| `/api/shop/orders/{id}/after-sales/` | POST | 提交售后申请 |
 | `/api/shop/orders/alipay_notify/` | POST | 支付宝异步回调 |
+| `/api/shop/products/{id}/reviews/` | GET | 商品评价列表与评分汇总（游标分页） |
+| `/api/shop/reviews/mine/` | GET | 我的评价列表（游标分页） |
+| `/api/shop/after-sales/` | GET | 我的售后列表（游标分页，支持状态筛选） |
+| `/api/shop/after-sales/{after_sale_no}/` | GET | 售后详情与进度节点 |
+| `/api/shop/after-sales/{after_sale_no}/cancel/` | POST | 撤销售后申请 |
+| `/api/shop/after-sales/{after_sale_no}/return/` | POST | 填写退回物流 |
 | `/api/shop/addresses/` | GET/POST | 地址列表/创建地址 |
 | `/api/shop/addresses/{id}/` | PUT/DELETE | 更新/删除地址 |
 | `/api/shop/addresses/{id}/set_default/` | POST | 设置默认地址 |
+
+> 售后审核、退款、换货重发等操作在 Django Admin 完成；缓存兜底清理可执行 `python manage.py clear_shop_cache`，详见 [10_shop_模块.md](docs/wiki/10_shop_模块.md)。
 
 ### 计时器 API (`/api/timer/`)
 
@@ -921,7 +945,7 @@ bash scripts/deploy/deploy_update.sh
 bash scripts/deploy/deploy_update.sh --non-interactive --skip-healthcheck --skip-migrate
 ```
 
-> `deploy_update.sh` 通过 git diff 自动判断前端/后端/迁移/静态资源变更，选择性 rebuild 和 restart；内置健康检查（5 次重试）和自动回滚。详见 [指令速查](docs/guides/指令速查.md#31-日常代码更新-deploy_updatesh)。
+> `deploy_update.sh` 通过 git diff 自动判断前端/后端/迁移/静态资源变更，选择性 rebuild 和 restart；镜像构建默认不强制 `--pull`，迁移前兜底检测未应用迁移，内置健康检查（5 次重试）和自动回滚；支持 `--all` / `--api-only` / `--celery` / `--fastapi` / `--rollback-to=<commit>` 等模式。详见 [指令速查](docs/guides/指令速查.md#31-日常代码更新-deploy_updatesh)。
 
 **部署流程（`full` 模式）**：
 

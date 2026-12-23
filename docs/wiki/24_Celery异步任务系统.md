@@ -89,20 +89,37 @@ if _IS_TEST:
 
 ### 24.2.3 定时任务调度（CELERY_BEAT_SCHEDULE）
 
-配置在 [dev.py](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/settings/dev.py#L484-L490)：
+当前调度配置见 [dev.py](/code/cube_api/cube_api/settings/dev.py)（prod.py 继承）：
+
+| 任务名 | 任务函数 | 周期 | 说明 |
+| --- | --- | --- | --- |
+| `sync-post-views-every-5-minutes` | `apps.forum.tasks.sync_all_post_views` | 300 秒 | 将 Redis 帖子浏览量增量批量写入数据库 |
+| `auto-ship-orders-every-minute` | `apps.shop.tasks.auto_ship_orders` | 60 秒 | 扫描支付超时订单自动发货 |
+| `auto-confirm-receipt-every-hour` | `apps.shop.tasks.auto_confirm_receipt` | 3600 秒 | 扫描到期已发货订单自动确认收货 |
+| `reconcile-payments-every-10-minutes` | `apps.shop.tasks.reconcile_payments` | 600 秒 | 支付对账补偿漏回调/漏同步订单 |
+
+配置在 [dev.py](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/settings/dev.py#L495-L513)：
 
 ```python
 CELERY_BEAT_SCHEDULE = {
     "sync-post-views-every-5-minutes": {
         "task": "apps.forum.tasks.sync_all_post_views",
-        "schedule": 300,  # 每 5 分钟同步一次浏览量
+        "schedule": 300,
+    },
+    "auto-ship-orders-every-minute": {
+        "task": "apps.shop.tasks.auto_ship_orders",
+        "schedule": 60,
+    },
+    "auto-confirm-receipt-every-hour": {
+        "task": "apps.shop.tasks.auto_confirm_receipt",
+        "schedule": 3600,
+    },
+    "reconcile-payments-every-10-minutes": {
+        "task": "apps.shop.tasks.reconcile_payments",
+        "schedule": 600,
     },
 }
 ```
-
-| 任务名 | 任务函数 | 周期 | 说明 |
-| --- | --- | --- | --- |
-| `sync-post-views-every-5-minutes` | `apps.forum.tasks.sync_all_post_views` | 300 秒（5 分钟） | 将 Redis 缓存的帖子浏览量增量批量写入数据库 |
 
 生产环境的 `prod.py` 未单独定义 `CELERY_BEAT_SCHEDULE`，继承自 `dev.py`。
 
@@ -218,10 +235,20 @@ def sync_all_post_views():
 
 **实现**：调用 `PostCacheService.sync_all_views()` 完成批量同步，返回成功同步的帖子数量。
 
-### 24.3.4 shop — 订单超时自动取消
+### 24.3.4 shop — 订单超时取消与履约定时任务
 
-**任务函数**：`cancel_expired_order`
 **文件**：[shop/tasks.py](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/shop/tasks.py)
+
+包含以下 4 个任务：
+
+| 任务函数 | 触发方式 | 作用 |
+| --- | --- | --- |
+| `cancel_expired_order(order_id)` | 延迟任务（`countdown`，L424-L428） | 下单后超时未支付自动取消并回滚库存 |
+| `auto_ship_orders()` | Beat 每 60 秒 | 支付超过 `SHOP_AUTO_SHIP_MINUTES` 的订单自动发货 |
+| `auto_confirm_receipt()` | Beat 每 3600 秒 | 发货后到达 `auto_confirm_at` 的订单自动确认收货 |
+| `reconcile_payments(batch_size=50)` | Beat 每 600 秒 | 查询支付宝交易状态，补偿漏回调/漏同步订单 |
+
+#### cancel_expired_order — 订单超时自动取消
 
 ```python
 @shared_task(bind=True, max_retries=1)
@@ -236,7 +263,7 @@ def cancel_expired_order(self, order_id):
 | `max_retries` | 1 | 最多重试 1 次 |
 | 重试间隔 | 60 秒（`countdown=60`） | 手动指定重试倒计时 |
 
-**功能**：下单 30 分钟后检查订单状态，若仍为 `pending` 则自动取消并回滚库存。
+**功能**：下单 `SHOP_AUTO_CLOSE_MINUTES` 分钟后检查订单状态，若仍为 `pending` 则自动取消并回滚库存。
 
 **核心逻辑**：
 
@@ -245,15 +272,34 @@ def cancel_expired_order(self, order_id):
 3. 将订单状态改为 `cancelled`
 4. 遍历订单项，回滚库存和销量（使用 `F` 表达式避免竞态）
 
-**调用位置**：[shop/views.py L313-316](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/shop/views.py#L313-L316)
+**调用位置**：[shop/views.py L424-L428](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/shop/views.py#L424-L428)
 
 ```python
 transaction.on_commit(
-    lambda: cancel_expired_order.apply_async(args=[order.id], countdown=1800)
+    lambda: cancel_expired_order.apply_async(args=[order.id], countdown=settings.SHOP_AUTO_CLOSE_MINUTES * 60)
 )
 ```
 
-注意使用 `transaction.on_commit` 确保事务提交后再调度任务，避免任务执行时订单尚未写入数据库；`countdown=1800` 表示 30 分钟后执行。
+注意使用 `transaction.on_commit` 确保事务提交后再调度任务，避免任务执行时订单尚未写入数据库；延迟时长由 `SHOP_AUTO_CLOSE_MINUTES` 决定（默认 30 分钟）。
+
+#### auto_ship_orders — 自动发货
+
+扫描 `status='paid'` 且 `paid_at <= now - SHOP_AUTO_SHIP_MINUTES` 的订单，逐单调用服务层 `ship_order(order)`，生成 `Shipment` 与物流轨迹并发送 `order_shipped` 通知。单笔失败仅记录日志，不中断其余订单；并发下由服务层行锁与状态判断保证幂等。
+
+#### auto_confirm_receipt — 自动确认收货
+
+扫描 `status='shipped'` 且 `auto_confirm_at <= now` 的订单，逐单调用 `confirm_receipt(order, operator='system')` 完成订单并发送 `order_completed` 通知。服务层幂等，超时未确认订单不会被重复处理。
+
+#### reconcile_payments — 支付对账补偿
+
+扫描 `status='pending'` 且创建超过 `SHOP_RECONCILE_MIN_AGE_MINUTES` 的订单（按创建时间升序，单次最多 `batch_size=50` 单）：
+
+1. 调用 `query_alipay_trade(order_no)` 查询支付宝交易状态
+2. `code == '10000'` 且 `trade_status` 为 `TRADE_SUCCESS`/`TRADE_FINISHED` 时继续
+3. 校验 `total_amount` 与订单金额一致（`Decimal` 比较），不一致仅记录日志
+4. 调用 `mark_paid(order, trade_no=..., amount=..., source='reconcile', raw_data=...)` 幂等补单
+
+单笔查询异常或金额不匹配只记录日志，不影响其余订单；`mark_paid` 幂等保证不会重复入账。
 
 ### 24.3.5 notifications — 异步通知生成与推送
 
@@ -326,6 +372,7 @@ def some_task(self, ...):
 | `send_verification_email_task` | 3 | 60s（`default_retry_delay`） | 邮件服务可能临时不可用，多重试几次 |
 | `process_post_image_task` | 2 | 60s（`countdown`） | 图片处理失败多为临时 I/O 问题 |
 | `cancel_expired_order` | 1 | 60s（`countdown`） | 订单取消是关键操作，但也不能无限重试 |
+| `auto_ship_orders` / `auto_confirm_receipt` / `reconcile_payments` | 0 | — | 周期扫描任务，下一轮调度自然重试，单笔失败不影响其他订单 |
 
 ### 24.4.3 幂等性考虑
 
@@ -334,6 +381,9 @@ def some_task(self, ...):
 | 任务 | 幂等保证 |
 | --- | --- |
 | `cancel_expired_order` | 先检查订单状态，非 `pending` 直接返回 `False`；已取消或已支付的订单不会重复操作 |
+| `auto_ship_orders` | 仅筛选 `paid` 且超时订单，服务层 `ship_order` 行锁 + 状态判断 |
+| `auto_confirm_receipt` | 仅筛选 `shipped` 且到期订单，服务层 `confirm_receipt` 幂等 |
+| `reconcile_payments` | 仅筛选 `pending` 订单，`mark_paid` 幂等、金额校验，重复执行不会重复入账 |
 | `process_post_image_task` | 图片记录不存在则跳过（`PostImage.DoesNotExist` 时记录警告并返回） |
 | `send_verification_email_task` | 验证码有过期时间，重复发送不会影响业务正确性（验证码以 Redis 中最新的为准） |
 | `sync_all_post_views` | 每次同步时计算增量，重复同步不会重复累加 |

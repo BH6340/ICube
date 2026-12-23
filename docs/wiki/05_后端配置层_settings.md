@@ -248,7 +248,7 @@ setup_logging()
 | 论坛       | `message`       | 标签、帖子、评论、举报记录、帖子图片            |
 | 魔方公式     | `cube`          | 魔方分类、魔方状态、公式、公式标签、公式收藏        |
 | Timer    | `timer`         | 计时记录                          |
-| 商城       | `shopping_cart` | 商品分类、商品、购物车、订单、订单明细           |
+| 商城       | `shopping_cart` | 商品分类、商品、购物车、订单、订单明细、物流记录、订单状态日志、评价、售后单、支付流水 |
 
 每个分组可折叠（`collapsible: True`），`show_search=True` 启用全局搜索。
 
@@ -263,6 +263,19 @@ CORS_ALLOW_ALL_ORIGINS = True   # 仅开发联调
 ```
 
 > ⚠️ `CORS_ALLOW_ALL_ORIGINS=True` 会让 `CORS_ALLOWED_ORIGINS` 白名单失效；`prod.py` 必须显式覆盖为 `False`，否则生产 CORS 白名单不生效。
+
+#### 商城业务配置（[dev.py](/code/cube_api/cube_api/settings/dev.py)）
+
+商城履约与售后周期参数全部支持环境变量覆盖，便于演示与测试时缩短周期：
+
+| 配置项 | 默认值 | 环境变量 | 说明 |
+| --- | --- | --- | --- |
+| `SHOP_AUTO_SHIP_MINUTES` | `5` | `SHOP_AUTO_SHIP_MINUTES` | 支付后自动发货延迟（分钟） |
+| `SHOP_LOGISTICS_TIMELINE` | `[0, 30, 120, 180]` | `SHOP_LOGISTICS_TIMELINE`（逗号分隔） | 发货后物流轨迹节点（分钟） |
+| `SHOP_AUTO_CONFIRM_HOURS` | `24` | `SHOP_AUTO_CONFIRM_HOURS` | 发货后自动确认收货时长（小时） |
+| `SHOP_AUTO_CLOSE_MINUTES` | `30` | `SHOP_AUTO_CLOSE_MINUTES` | 待付款订单自动关闭时长（分钟） |
+| `SHOP_MAX_REVIEW_IMAGES` | `9` | `SHOP_MAX_REVIEW_IMAGES` | 单条评价最多图片数 |
+| `SHOP_RECONCILE_MIN_AGE_MINUTES` | `2` | `SHOP_RECONCILE_MIN_AGE_MINUTES` | 支付对账扫描的最小订单年龄（分钟） |
 
 #### Celery 配置
 
@@ -283,10 +296,12 @@ Celery 异步任务系统配置，Broker 独立使用 Redis db2，与主缓存�
 
 **Beat 定时任务（`beat_schedule`）**：
 
-| 任务 | 调度 | 说明 |
-| --- | --- | --- |
-| `sync_forum_view_count` | `crontab(minute='*/5')` | 每 5 分钟同步论坛浏览量缓存到数据库 |
-| `clean_expired_notifications` | `crontab(hour=3, minute=0)` | 每日凌晨 3 点清理 30 天前的已读通知 |
+| 任务名 | 任务函数 | 调度 | 说明 |
+| --- | --- | --- | --- |
+| `sync-post-views-every-5-minutes` | `apps.forum.tasks.sync_all_post_views` | 300 秒 | 每 5 分钟同步论坛浏览量缓存到数据库 |
+| `auto-ship-orders-every-minute` | `apps.shop.tasks.auto_ship_orders` | 60 秒 | 扫描支付超时订单自动发货 |
+| `auto-confirm-receipt-every-hour` | `apps.shop.tasks.auto_confirm_receipt` | 3600 秒 | 扫描到期已发货订单自动确认收货 |
+| `reconcile-payments-every-10-minutes` | `apps.shop.tasks.reconcile_payments` | 600 秒 | 对账补偿漏回调/漏同步的支付状态 |
 
 **测试环境差异**：
 

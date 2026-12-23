@@ -695,8 +695,8 @@ README.md
   └── nginx 变了 → 重启 nginx 容器
 
 [2/5] 数据库迁移
-  ├── 检测是否有待应用迁移
-  ├── 有迁移 → mysqldump 备份数据库 → migrate --noinput
+  ├── git diff 检测 migration 文件；无变更时用 showmigrations --plan 兜底检测未应用迁移
+  ├── 有待应用迁移 → mysqldump 备份数据库 → migrate --noinput
   │   ├── 迁移成功 → 清理备份文件
   │   └── 迁移失败 → 恢复数据库 + 代码回滚 → exit 1
   └── 无迁移 → 跳过
@@ -715,6 +715,8 @@ README.md
 [5/5] 异步全量备份（部署成功后）
   └── nohup ./scripts/backup.sh > /tmp/backup_deploy.log 2>&1 &
 ```
+
+> CI 部署 job 的 SSH 调用带隧道瞬断重试：仅当 SSH 退出码为 255（如 `websocket: bad handshake`）时最多重试 3 次、间隔 15 秒；部署脚本本身失败（非 255）不重试，避免重复执行已部分完成的部署。镜像构建默认不再强制 `--pull`，基础镜像缺失时由 BuildKit 自动拉取。
 
 ### 自动回滚机制
 

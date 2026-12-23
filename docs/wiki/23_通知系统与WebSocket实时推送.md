@@ -7,15 +7,23 @@
 
 ### 23.1.1 通知类型
 
-通知系统支持以下 5 种类型，定义于 [models.py](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/notifications/models.py#L33-L39) 的 `TYPE_CHOICES`：
+通知系统支持以下 13 种类型（5 种社交 + 4 种订单 + 4 种售后），定义于 [models.py](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/notifications/models.py#L35-L49) 的 `TYPE_CHOICES`：
 
-| type 值 | 说明 | target_id 指向 |
-| ------- | ---- | -------------- |
-| `like_post` | 帖子点赞 | post_id |
-| `comment_post` | 帖子评论 | post_id |
-| `like_comment` | 评论点赞 | comment_id |
-| `collect_post` | 帖子收藏 | post_id |
-| `follow` | 新关注 | 空 |
+| type 值 | 说明 | target_id 指向 | extra 关键字段 |
+| ------- | ---- | -------------- | -------------- |
+| `like_post` | 帖子点赞 | post_id | `post_title` |
+| `comment_post` | 帖子评论 | post_id | `post_title` |
+| `like_comment` | 评论点赞 | comment_id | `comment_preview`、`post_id` |
+| `collect_post` | 帖子收藏 | post_id | `post_title` |
+| `follow` | 新关注 | 空 | — |
+| `order_paid` | 订单已付款 | order_id | `order_no` |
+| `order_shipped` | 订单已发货 | order_id | `order_no`、`tracking_no` |
+| `order_completed` | 订单已完成 | order_id | `order_no` |
+| `order_refunded` | 订单已退款 | order_id | `order_no`、`amount` |
+| `after_sale_approved` | 售后已通过 | order_id | `after_sale_no`、`order_no` |
+| `after_sale_rejected` | 售后已拒绝 | order_id | `after_sale_no`、`order_no`、`remark` |
+| `after_sale_refunded` | 售后退款成功 | order_id | `after_sale_no`、`order_no`、`amount` |
+| `after_sale_reshipped` | 换货已重发 | order_id | `after_sale_no`、`order_no`、`tracking_no` |
 
 ### 23.1.2 整体架构
 
@@ -44,7 +52,7 @@
 | `recipient` | FK → User | 接收者，CASCADE 删除，`related_name='notifications'` |
 | `type` | CharField(20) | 通知类型，choices 见 23.1.1 |
 | `actor` | FK → User | 触发者，可为空（系统通知场景预留），`related_name='sent_notifications'` |
-| `target_id` | IntegerField | 目标资源 ID，根据 type 指向不同模型 |
+| `target_id` | IntegerField | 目标资源 ID（帖子/评论/订单 ID），根据 type 指向不同模型 |
 | `extra` | JSONField | 冗余存储的展示信息（如帖子标题片段），避免列表页联表查询，默认 `{}` |
 | `is_read` | BooleanField | 是否已读，默认 `False` |
 | `created_at` | DateTimeField | 创建时间，`auto_now_add=True` |
@@ -198,6 +206,8 @@ connect()
 
 [send_notification_task](file:///e:/BH/PyStudy/ICube/cube_api/cube_api/apps/notifications/tasks.py#L16-L45) 是 Celery 异步任务，由点赞、评论、关注等操作触发。
 
+> 商城订单/售后通知由 `apps/shop/services.py` 中的 `_notify()` 与各售后处理函数直接调用 `NotificationService.create()` 同步创建（在事务内完成），不走 `send_notification_task`；通知类型与 extra 字段见 23.1.1。
+
 **执行流程**：
 
 ```
@@ -264,18 +274,18 @@ send_notification_task()
 
 ### 23.6.1 NotificationBell 铃铛组件
 
-[NotificationBell.vue](file:///e:/BH/PyStudy/ICube/cube_front/src/components/NotificationBell.vue) 位于 Header 导航栏，255 行。
+[NotificationBell.vue](file:///e:/BH/PyStudy/ICube/cube_front/src/components/NotificationBell.vue) 位于 Header 导航栏。
 
 **功能**：
 
 - **未读角标**：使用 `el-badge` 显示未读数，超过 99 显示 "99+"，未读数为 0 时隐藏
 - **下拉面板**：点击铃铛展开通知列表面板（宽度 360px，最大高度 480px）
 - **通知列表**：头像 + 用户名 + 动作文本 + 时间，未读项有蓝色背景和红点标记
-- **单条点击**：点击单条通知自动标记已读（TODO：根据类型跳转到对应页面）
+- **单条点击**：点击单条通知自动标记已读并按类型跳转到对应页面（见下方跳转规则）
 - **全部已读**：面板头部有"全部已读"按钮（仅未读数 > 0 时显示）
 - **懒加载**：展开面板时才加载通知列表，减少不必要的请求
 
-**通知文本映射**（[L87-L96](file:///e:/BH/PyStudy/ICube/cube_front/src/components/NotificationBell.vue#L87-L96)）：
+**通知文本映射**（[getNotificationText L91-L113](file:///e:/BH/PyStudy/ICube/cube_front/src/components/NotificationBell.vue#L91-L113)）：
 
 | type | 展示文本 |
 | ---- | -------- |
@@ -284,6 +294,25 @@ send_notification_task()
 | like_comment | 赞了你的评论 |
 | collect_post | 收藏了你的帖子 |
 | follow | 关注了你 |
+| order_paid | 订单 `{order_no}` 已付款 |
+| order_shipped | 订单 `{order_no}` 已发货（有运单号时拼接 `运单号 {tracking_no}`） |
+| order_completed | 订单 `{order_no}` 已完成 |
+| order_refunded | 订单 `{order_no}` 已退款（有金额时拼接 `¥{amount}`） |
+| after_sale_approved | 售后单 `{after_sale_no}` 已通过审核 |
+| after_sale_rejected | 售后单 `{after_sale_no}` 已被拒绝 |
+| after_sale_refunded | 售后单 `{after_sale_no}` 退款成功（有金额时拼接 `¥{amount}`） |
+| after_sale_reshipped | 售后单 `{after_sale_no}` 已换货重发，运单号 `{tracking_no}` |
+| 未知类型 | 有新通知 |
+
+**点击跳转规则**（[getNotificationRoute L118-L144](file:///e:/BH/PyStudy/ICube/cube_front/src/components/NotificationBell.vue#L118-L144)）：
+
+| type 分组 | 跳转路径 | 缺省回退 |
+| --------- | -------- | -------- |
+| `like_post` / `comment_post` / `collect_post` | `/forum/post/{target_id}` | `/forum` |
+| `like_comment` | `/forum/post/{extra.post_id}` | `/forum` |
+| `follow` | `/users/{actor_username}` | `/users` |
+| `order_paid` / `order_shipped` / `order_completed` / `order_refunded` | `/shop/order/{extra.order_no}` | `/profiles/orders` |
+| `after_sale_approved` / `after_sale_rejected` / `after_sale_refunded` / `after_sale_reshipped` | `/profiles/after-sales/{extra.after_sale_no}` | `/profiles/after-sales` |
 
 **时间格式化**：支持"刚刚"、"X 分钟前"、"X 小时前"、"X 天前"，超过 7 天显示日期。
 
