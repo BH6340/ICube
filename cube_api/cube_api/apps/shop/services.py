@@ -23,6 +23,9 @@ P3 补充（售后全流程）：
       mark_after_sale_refunded / reship_exchange: 管理端操作
     - get_after_sale_progress: 售后进度节点
 
+P5 补充：
+    - get_product_cache_version / invalidate_product_cache: 商品缓存版本号管理
+
 设计要点：
     - **行锁串行化**：每个方法先 select_for_update 锁定订单，防止并发重复流转
     - **幂等**：已处于目标状态时直接返回，不重复写流水、日志与通知
@@ -37,10 +40,27 @@ from apps.notifications.services import NotificationService
 from apps.shop.alipay_config import refund_alipay_trade
 from apps.shop.models import AfterSale, Order, OrderItem, OrderStatusLog, PaymentRecord, Product, Review, Shipment
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Count, F
 from django.utils import timezone
 from loguru import logger
+
+# 商品缓存版本号 key：商品/库存/评价变更时更新版本号，使旧缓存自然失效
+PRODUCT_CACHE_VERSION_KEY = "shop:product:version"
+PRODUCT_DETAIL_TTL = 600  # 商品详情缓存 10 分钟
+PRODUCT_LIST_TTL = 300  # 商品列表缓存 5 分钟
+PRODUCT_LIST_TTL_JITTER = 60  # 列表缓存过期随机抖动上限（秒）
+
+
+def get_product_cache_version():
+    """获取商品缓存版本号，未初始化时返回 0"""
+    return cache.get(PRODUCT_CACHE_VERSION_KEY) or "0"
+
+
+def invalidate_product_cache():
+    """商品数据变更后更新缓存版本号，使商品详情与列表缓存失效"""
+    cache.set(PRODUCT_CACHE_VERSION_KEY, uuid.uuid4().hex[:12], timeout=None)
 
 
 def _log_status(order, from_status, to_status, operator="system", remark=""):
@@ -221,6 +241,7 @@ def refund(order, *, operator="system", amount=None, remark=""):
                 stock=F("stock") + quantity,
                 sales_count=F("sales_count") - quantity,
             )
+        invalidate_product_cache()
 
     _log_status(locked, from_status, "refunded", operator, remark=remark or "订单退款")
     _notify(
@@ -332,6 +353,7 @@ def create_review(order, *, order_item_id, rating, content="", images=None, is_a
         rating_count=F("rating_count") + 1,
         review_count=F("review_count") + 1,
     )
+    invalidate_product_cache()
 
     logger.info("订单评价已提交: order_no={}, order_item_id={}, rating={}", locked.order_no, order_item_id, rating)
     return review

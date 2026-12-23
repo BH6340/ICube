@@ -438,6 +438,7 @@ SHOP_LOGISTICS_TIMELINE = [
 SHOP_AUTO_CONFIRM_HOURS = int(os.getenv("SHOP_AUTO_CONFIRM_HOURS", "24"))  # 发货后自动确认收货时长
 SHOP_AUTO_CLOSE_MINUTES = int(os.getenv("SHOP_AUTO_CLOSE_MINUTES", "30"))  # 待支付订单自动关闭时长
 SHOP_MAX_REVIEW_IMAGES = int(os.getenv("SHOP_MAX_REVIEW_IMAGES", "9"))  # 单条评价最多图片数
+SHOP_RECONCILE_MIN_AGE_MINUTES = int(os.getenv("SHOP_RECONCILE_MIN_AGE_MINUTES", "2"))  # 支付对账最小订单年龄
 
 # ==================== JWT 配置 ====================
 
@@ -504,6 +505,10 @@ CELERY_BEAT_SCHEDULE = {
     "auto-confirm-receipt-every-hour": {
         "task": "apps.shop.tasks.auto_confirm_receipt",
         "schedule": 3600,  # 每小时扫描超时未确认收货的订单
+    },
+    "reconcile-payments-every-10-minutes": {
+        "task": "apps.shop.tasks.reconcile_payments",
+        "schedule": 600,  # 每 10 分钟对账补偿支付状态
     },
 }
 

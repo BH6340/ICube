@@ -25,6 +25,8 @@ import uuid
 
 from django.contrib.auth import get_user_model
 from django.db import models
+from django.db.models.signals import post_delete, post_save
+from django.dispatch import receiver
 from django.utils import timezone
 
 User = get_user_model()
@@ -284,6 +286,14 @@ class Address(models.Model):
             完整地址（省市区 + 详细地址）
         """
         return f"{self.province}{self.city}{self.district}{self.detail}"
+
+
+@receiver([post_save, post_delete], sender=Product)
+def invalidate_product_cache_on_change(sender, instance, **kwargs):
+    """商品保存或删除后使商品缓存失效（视图与 Admin 变更统一生效）"""
+    from .services import invalidate_product_cache
+
+    invalidate_product_cache()
 
 
 class Shipment(models.Model):

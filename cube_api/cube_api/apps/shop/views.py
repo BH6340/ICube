@@ -19,6 +19,9 @@
     - **超时自动取消**：下单后 30 分钟未支付自动取消订单并回滚库存
 """
 
+import hashlib
+import json
+import random
 from decimal import Decimal
 
 from django.conf import settings
@@ -52,11 +55,15 @@ from .serializers import (
     ShipmentSerializer,
 )
 from .services import (
+    PRODUCT_DETAIL_TTL,
+    PRODUCT_LIST_TTL,
+    PRODUCT_LIST_TTL_JITTER,
     cancel_after_sale,
     confirm_receipt,
     create_after_sale,
     create_review,
     get_logistics_trajectory,
+    get_product_cache_version,
     get_review_summary,
     mark_paid,
     submit_return_tracking,
@@ -133,11 +140,53 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
 
         return queryset
 
+    def list(self, request, *args, **kwargs):
+        """
+        获取商品列表
+
+        缓存 key 带商品缓存版本号与查询参数摘要，TTL 为 5 分钟加随机抖动，
+        避免大量缓存同时过期；商品/库存/评价变更时版本号更新使旧缓存失效。
+        """
+        params = sorted((key, value) for key, values in request.query_params.lists() for value in values)
+        digest = hashlib.md5(json.dumps(params, ensure_ascii=False).encode()).hexdigest()
+        cache_key = f"shop:product:list:{get_product_cache_version()}:{digest}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return APIResponse(data=cached)
+
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            paginator = self.paginator
+            data = {
+                "count": paginator.page.paginator.count,
+                "next": paginator.get_next_link(),
+                "previous": paginator.get_previous_link(),
+                "results": serializer.data,
+            }
+        else:
+            serializer = self.get_serializer(queryset, many=True)
+            data = serializer.data
+
+        cache.set(
+            cache_key,
+            data,
+            timeout=PRODUCT_LIST_TTL + random.randint(0, PRODUCT_LIST_TTL_JITTER),
+        )
+        return APIResponse(data=data)
+
     def retrieve(self, request, *args, **kwargs):
-        """获取商品详情，使用完整序列化器"""
+        """获取商品详情，使用完整序列化器，缓存 10 分钟"""
+        cache_key = f"shop:product:detail:{get_product_cache_version()}:{kwargs.get('pk')}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return APIResponse(data=cached)
+
         instance = self.get_object()
-        serializer = ProductDetailSerializer(instance)
-        return APIResponse(data=serializer.data)
+        data = ProductDetailSerializer(instance).data
+        cache.set(cache_key, data, timeout=PRODUCT_DETAIL_TTL)
+        return APIResponse(data=data)
 
     @action(detail=True, methods=["get"])
     def reviews(self, request, pk=None):

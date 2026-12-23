@@ -21,6 +21,7 @@ from .models import Address, AfterSale, Cart, Order, OrderItem, Product, Product
 from .services import (
     approve_after_sale,
     confirm_receipt,
+    invalidate_product_cache,
     mark_after_sale_refunded,
     process_after_sale_refund,
     reject_after_sale,
@@ -216,6 +217,7 @@ class ProductAdmin(ModelAdmin):
         """
         # update 批量更新，避免逐条 save 触发多次 SQL
         updated = queryset.update(is_on_sale=True)
+        invalidate_product_cache()
         self.message_user(request, f"成功上架 {updated} 件商品")
 
     @action(description="批量下架")
@@ -228,6 +230,7 @@ class ProductAdmin(ModelAdmin):
         """
         # update 批量更新，避免逐条 save 触发多次 SQL
         updated = queryset.update(is_on_sale=False)
+        invalidate_product_cache()
         self.message_user(request, f"成功下架 {updated} 件商品")
 
 
