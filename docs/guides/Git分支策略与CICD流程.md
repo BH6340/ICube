@@ -615,8 +615,9 @@ README.md
 | 系统依赖 | `apt-get install default-libmysqlclient-dev` | mysqlclient 编译需要 |
 | Python 环境 | `actions/setup-python@v5` | 设置 Python 版本，缓存 pip 下载 |
 | Python 依赖 | `pip install -r requirements.txt` + `ruff` | 含 pytest/pytest-django/pytest-cov |
-| Ruff 检查 | `ruff check cube_api/cube_api/` | `continue-on-error: true`，不阻塞 |
-| 全量测试 | `pytest --cov=cube_api/apps --cov=cube_api/utils --cov-report=xml` | pytest 替代 manage.py test |
+| Ruff 检查 | `ruff check cube_api/`（工作目录 `cube_api`） | 质量门禁，失败阻断 |
+| 全量测试 | `pytest --cov=cube_api/apps --cov=cube_api/utils --cov-report=xml --cov-report=term-missing --cov-fail-under=75` | 含迁移一致性测试；覆盖率低于 75% 失败 |
+| 依赖安全审计 | `pip install pip-audit && pip-audit -r requirements.txt --progress-spinner off` | 后端依赖漏洞阻断 |
 | 覆盖率上传 | `actions/upload-artifact@v5` | `coverage-report`，保留 30 天 |
 
 ### 2. frontend-check（前端 Build 验证）
@@ -627,6 +628,7 @@ README.md
 | 路径检测 | `git diff` + `grep` | 仅 `cube_front/**` 变更时执行 |
 | Node 环境 | `actions/setup-node@v5` | 设置 Node 版本，缓存 npm |
 | 前端依赖 | `npm ci` | 基于 package-lock.json，严格一致 |
+| 依赖安全审计 | `npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org` | 生产依赖 high/critical 阻断 |
 | 构建验证 | `npm run build` | Vite 生产构建 |
 
 ### 3. docker-build-api（后端 Docker 镜像构建验证）

@@ -23,3 +23,11 @@ known-first-party = ["apps", "utils"]
 
 [tool.ruff.format]
 quote-style = "single"
+
+[tool.coverage.run]
+# 覆盖率只统计业务代码，排除测试、迁移与运维脚本
+omit = [
+    "*/tests/*",
+    "*/migrations/*",
+    "*/management/commands/*",
+]

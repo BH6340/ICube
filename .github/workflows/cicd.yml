@@ -121,22 +121,38 @@ jobs:
           pip install -r requirements.txt
           pip install ruff
 
-      # ---- Ruff 代码检查（不阻塞，仅提示）----
+      # ---- Ruff 代码检查（质量门禁，失败阻断）----
       - name: Ruff 代码检查
         if: steps.changed-backend.outputs.any_changed == 'true'
         working-directory: cube_api
         run: ruff check cube_api/
-        continue-on-error: true    # Lint 失败不阻塞测试和部署
 
       # ---- pytest 全量测试 ----
       # 测试环境自动切换：SQLite 内存库 + LocMemCache + fakeredis
-      # --cov 指定覆盖率统计范围：apps + utils
+      # --cov 指定覆盖率统计范围：apps + utils（pyproject.toml 排除 tests/migrations/management commands）
       # --cov-report=xml 供上传 artifact
       # --cov-report=term-missing 终端显示未覆盖行
+      # --cov-fail-under=75 质量门禁：覆盖率不得低于基线（当前有效覆盖率约 77%）
+      # cube_api/tests/test_migrations.py 会自动检查“模型变更是否缺少迁移”
       - name: 运行后端全量测试
         if: steps.changed-backend.outputs.any_changed == 'true'
         working-directory: cube_api
-        run: pytest --cov=cube_api/apps --cov=cube_api/utils --cov-report=xml --cov-report=term-missing
+        run: >-
+          pytest
+          --cov=cube_api/apps
+          --cov=cube_api/utils
+          --cov-report=xml
+          --cov-report=term-missing
+          --cov-fail-under=75
+
+      # ---- 后端依赖安全审计 ----
+      # CVE-2026-137940：pillow 13.0.0 尚无修复版本（当前最新），2027-07-01 复核
+      - name: 依赖安全审计（pip-audit）
+        if: steps.changed-backend.outputs.any_changed == 'true'
+        working-directory: cube_api
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
 
       # ---- 覆盖率报告上传（保留 30 天）----
       - name: 上传覆盖率报告
@@ -197,6 +213,12 @@ jobs:
         if: steps.changed-frontend.outputs.any_changed == 'true'
         working-directory: cube_front
         run: npm ci
+
+      # ---- 前端生产依赖安全审计（阻断 high/critical）----
+      - name: 依赖安全审计（npm audit）
+        if: steps.changed-frontend.outputs.any_changed == 'true'
+        working-directory: cube_front
+        run: npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org
 
       # ---- Vite 生产构建验证 ----
       - name: 构建验证
