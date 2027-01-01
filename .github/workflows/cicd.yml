@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 # ICube CI/CD 工作流
 # ============================================================================
 # 触发条件：
@@ -272,7 +272,7 @@ jobs:
       # ---- 构建后端镜像（带层缓存）----
       - name: 构建后端镜像
         if: steps.changed-docker-api.outputs.any_changed == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./cube_api
           push: false
@@ -327,7 +327,7 @@ jobs:
       # ---- 构建前端镜像（带层缓存）----
       - name: 构建前端镜像
         if: steps.changed-docker-front.outputs.any_changed == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./cube_front
           push: false
