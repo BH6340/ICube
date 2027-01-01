@@ -96,6 +96,11 @@ services:
       - ALIPAY_APP_ID=${ALIPAY_APP_ID:-9021000162660623}
       - ALIPAY_DEBUG=${ALIPAY_DEBUG:-True}
       - ALIPAY_SCHEME=${ALIPAY_SCHEME:-}
+      # 错误追踪（自建 GlitchTip 内部 DSN；留空则不上报）
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-production}
+      - SENTRY_TRACES_SAMPLE_RATE=${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+      - SENTRY_RELEASE=${SENTRY_RELEASE:-}
     volumes:
       # 用户上传文件保存在宿主机，容器重建后仍保留且便于备份
       - ./cube_api/media:/app/media
@@ -139,6 +144,11 @@ services:
       - EMAIL_HOST_PASSWORD=${EMAIL_HOST_PASSWORD:-}
       - EMAIL_DISPLAY_NAME=${EMAIL_DISPLAY_NAME:-ICube魔方平台}
       - EMAIL_SMTP_ENABLED=${EMAIL_SMTP_ENABLED:-True}
+      # 错误追踪（Celery 任务异常上报）
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-production}
+      - SENTRY_TRACES_SAMPLE_RATE=${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+      - SENTRY_RELEASE=${SENTRY_RELEASE:-}
     volumes:
       - ./cube_api/media:/app/media
       - ./cube_api/cube_api/apps/shop/keys:/app/cube_api/apps/shop/keys:ro
@@ -167,6 +177,11 @@ services:
       - DB_HOST=db
       - DB_PORT=3306
       - CELERY_BROKER_URL=redis://redis:6379/2
+      # 错误追踪（Beat 进程异常上报）
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-production}
+      - SENTRY_TRACES_SAMPLE_RATE=${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+      - SENTRY_RELEASE=${SENTRY_RELEASE:-}
     volumes:
       - ./cube_api/media:/app/media
     depends_on:
@@ -208,6 +223,11 @@ services:
     build:
       context: ./cube_front
       dockerfile: Dockerfile
+      args:
+        # 前端错误追踪在构建期注入（留空则构建产物不带 Sentry）
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT:-production}
+        VITE_SENTRY_TRACES_SAMPLE_RATE: ${VITE_SENTRY_TRACES_SAMPLE_RATE:-0.1}
     container_name: icube_front
     restart: always
     networks:
@@ -288,6 +308,67 @@ services:
     networks:
       - icube_network
 
+  glitchtip_db:
+    # GlitchTip 专用 PostgreSQL（不与管理后台业务 MySQL 混用）
+    image: postgres:18
+    container_name: icube_glitchtip_db
+    restart: always
+    command: -c max_locks_per_transaction=512
+    environment:
+      - TZ=Asia/Shanghai
+      - POSTGRES_USER=glitchtip
+      - POSTGRES_PASSWORD=${GLITCHTIP_DB_PASSWORD:-glitchtip_change_me}
+      - POSTGRES_DB=glitchtip
+    volumes:
+      - glitchtip_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glitchtip -d glitchtip"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - icube_network
+
+  glitchtip:
+    # 自建错误追踪（GlitchTip 6.x all_in_one 模式：Web + 后台任务同容器）
+    # 公网入口通过 Cloudflare Tunnel：errors.bh6340.me -> glitchtip:8000
+    image: glitchtip/glitchtip:6
+    container_name: icube_glitchtip
+    restart: always
+    environment:
+      - TZ=Asia/Shanghai
+      - SERVER_ROLE=all_in_one
+      - SECRET_KEY=${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}
+      - DATABASE_URL=postgres://glitchtip:${GLITCHTIP_DB_PASSWORD:-glitchtip_change_me}@glitchtip_db:5432/glitchtip
+      # 复用现有 Redis 实例，使用 db 4 与业务缓存/Celery/Channels 隔离
+      - VALKEY_URL=redis://redis:6379/4
+      - GLITCHTIP_DOMAIN=${GLITCHTIP_DOMAIN:-https://errors.bh6340.me}
+      - ALLOWED_HOSTS=${GLITCHTIP_ALLOWED_HOSTS:-errors.bh6340.me,glitchtip,localhost,127.0.0.1}
+      - CSRF_TRUSTED_ORIGINS=${GLITCHTIP_CSRF_TRUSTED_ORIGINS:-https://errors.bh6340.me}
+      - ENABLE_USER_REGISTRATION=${GLITCHTIP_ENABLE_REGISTRATION:-True}
+      - ENABLE_ORGANIZATION_CREATION=${GLITCHTIP_ENABLE_ORGANIZATION_CREATION:-True}
+      - EMAIL_URL=${GLITCHTIP_EMAIL_URL:-consolemail://}
+      - DEFAULT_FROM_EMAIL=${GLITCHTIP_FROM_EMAIL:-noreply@bh6340.me}
+      # 仅使用错误追踪能力，关闭日志/uptime 等额外模块以节省资源
+      - GLITCHTIP_ENABLE_LOGS=False
+      - GLITCHTIP_ENABLE_UPTIME=False
+      - GLITCHTIP_ENABLE_MCP=False
+      - GLITCHTIP_ENABLE_DUCKDB=False
+      - GLITCHTIP_RETENTION_DAYS=${GLITCHTIP_RETENTION_DAYS:-90}
+    volumes:
+      - glitchtip_uploads:/code/uploads
+    ports:
+      # 仅监听宿主机回环，供本地调试/SSH 隧道访问；公网通过 Cloudflare Tunnel 进入容器网络
+      - "127.0.0.1:3100:8000"
+    depends_on:
+      glitchtip_db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - icube_network
+
 volumes:
   # 数据持久化卷
   mysql_data:
@@ -296,6 +377,9 @@ volumes:
   collected_static:
   # Uptime Kuma 监控数据
   kuma_data:
+  # GlitchTip PostgreSQL 数据与上传附件
+  glitchtip_pgdata:
+  glitchtip_uploads:
 
 networks:
   # 所有服务通过服务名在同一桥接网络内通信

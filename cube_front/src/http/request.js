@@ -17,6 +17,7 @@
 
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import * as Sentry from '@sentry/vue'
 import { useUserStore } from '@/stores/user'
 import { refreshTokenApi } from '@/api/user'
 import { useNotificationStore } from '@/stores/notification'
@@ -116,6 +117,16 @@ service.interceptors.response.use(
     const responseData = error.response?.data
     const hadToken = Boolean(localStorage.getItem('token'))
     const config = error.config
+
+    // 只上报网络异常与 5xx，业务错误（code !== 100）和 4xx 不上报
+    if (!status || status >= 500) {
+      const method = (config?.method || 'get').toUpperCase()
+      const safeUrl = (config?.url || '').split('?')[0]
+      Sentry.captureMessage(`API ${status || 'NETWORK'} ${method} ${safeUrl}`, {
+        level: 'error',
+        tags: { api_status: status || 'network' },
+      })
+    }
 
     // 401 且有 token 且不是刷新请求本身 → 尝试自动刷新
     if (status === 401 && hadToken && !config?.skipAuthRefresh) {

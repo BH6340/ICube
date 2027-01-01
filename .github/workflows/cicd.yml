@@ -578,7 +578,7 @@ jobs:
             RANGE="${BEFORE}..${AFTER}"
           fi
           echo "对比范围: $RANGE"
-          CHANGED=$(git diff --name-only $RANGE | grep -E '^(cube_api/|cube_front/|fastapi/|nginx/|docker-compose\.yml|scripts/)' || true)
+          CHANGED=$(git diff --name-only $RANGE | grep -E '^(cube_api/|cube_front/|fastapi/|nginx/|cloudflared/|docker-compose\.yml|scripts/)' || true)
           if [[ -n "$CHANGED" ]]; then
             echo "✅ 检测到代码变更:"; echo "$CHANGED"
             echo "has_change=true" >> $GITHUB_OUTPUT

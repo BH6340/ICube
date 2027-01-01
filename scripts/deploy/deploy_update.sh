@@ -369,6 +369,7 @@ CHANGE_MIGR=$(echo "$CHANGED_FILES" | grep -cE '^cube_api/.+/migrations/' || tru
 CHANGE_COMPOSE=$(echo "$CHANGED_FILES" | grep -c 'docker-compose.yml' || true)
 CHANGE_NGINX=$(echo "$CHANGED_FILES" | grep -c '^nginx/' || true)
 CHANGE_FASTAPI=$(echo "$CHANGED_FILES" | grep -c '^fastapi/' || true)
+CHANGE_CLOUDFLARED=$(echo "$CHANGED_FILES" | grep -c '^cloudflared/' || true)
 
 echo "  前端文件变更:  $CHANGE_FRONT"
 echo "  后端文件变更:  $CHANGE_BACK"
@@ -376,6 +377,7 @@ echo "  数据库迁移:    $CHANGE_MIGR"
 echo "  compose 配置:  $CHANGE_COMPOSE"
 echo "  Nginx 配置:    $CHANGE_NGINX"
 echo "  FastAPI 变更:  $CHANGE_FASTAPI"
+echo "  Cloudflared 配置变更: $CHANGE_CLOUDFLARED"
 
 # ============================== 快速模式：--celery / --fastapi ==============================
 # 这些模式跳过代码拉取和完整流程，直接操作对应服务
@@ -427,6 +429,13 @@ if [ "$CHANGE_NGINX" -gt 0 ]; then
     echo ""
     warn "检测到 Nginx 配置变更，reload Nginx"
     reload_nginx
+fi
+
+if [ "$CHANGE_CLOUDFLARED" -gt 0 ]; then
+    echo ""
+    warn "检测到 cloudflared 配置变更，重启 cloudflared 使 ingress 生效"
+    docker compose up -d --force-recreate cloudflared
+    pass "cloudflared 已重启"
 fi
 
 # --- FastAPI 变更 → rebuild fastapi ---

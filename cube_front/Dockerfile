@@ -11,6 +11,14 @@ RUN npm ci --registry=https://registry.npmmirror.com
 
 COPY . .
 
+# 前端错误追踪配置在构建期注入（仅 VITE_ 前缀会暴露给前端代码）
+ARG VITE_SENTRY_DSN=""
+ARG VITE_SENTRY_ENVIRONMENT="production"
+ARG VITE_SENTRY_TRACES_SAMPLE_RATE="0.1"
+ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN \
+    VITE_SENTRY_ENVIRONMENT=$VITE_SENTRY_ENVIRONMENT \
+    VITE_SENTRY_TRACES_SAMPLE_RATE=$VITE_SENTRY_TRACES_SAMPLE_RATE
+
 # Vite 将生产文件输出到 /app/dist
 RUN npm run build
 

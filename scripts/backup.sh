@@ -47,6 +47,26 @@ export REPO_PATH="$PROJECT_DIR"
 "$PYTHON_BIN" "$PROJECT_DIR/scripts/update_db_dump.py"
 RC=$?
 
+# 备份 GlitchTip PostgreSQL 数据库（容器未运行/未安装时自动跳过，不影响主备份结果）
+backup_glitchtip() {
+    command -v docker >/dev/null 2>&1 || return 0
+    docker compose ps --status running --services 2>/dev/null | grep -qx glitchtip_db || return 0
+
+    local backup_dir="$PROJECT_DIR/backups/glitchtip"
+    local backup_file="$backup_dir/glitchtip_$(date '+%Y%m%d_%H%M%S').sql.gz"
+    mkdir -p "$backup_dir"
+
+    if docker compose exec -T glitchtip_db pg_dump -U glitchtip glitchtip | gzip > "$backup_file"; then
+        echo "[$(date '+%F %T')] ✅ GlitchTip 数据库已备份: $backup_file"
+        # 保留最近 7 天备份，与 Redis 备份策略一致
+        find "$backup_dir" -name 'glitchtip_*.sql.gz' -mtime +7 -delete
+    else
+        rm -f "$backup_file"
+        echo "[$(date '+%F %T')] ⚠️  GlitchTip 数据库备份失败（不影响主备份流程）"
+    fi
+}
+backup_glitchtip
+
 if [ "$RC" -eq 0 ]; then
     echo "[$(date '+%F %T')] ✅ 备份脚本执行成功 (exit=0)"
 else

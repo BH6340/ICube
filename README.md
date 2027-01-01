@@ -116,6 +116,15 @@ EMAIL_HOST_PASSWORD=你的QQ邮箱授权码
 EMAIL_SMTP_ENABLED=True
 # 发件人显示名称（收件人看到的名称）
 EMAIL_DISPLAY_NAME=ICube魔方平台
+
+# ========== 错误追踪（可选，自建 GlitchTip）==========
+# 服务端密钥与数据库密码用 openssl rand -hex 32 生成
+GLITCHTIP_SECRET_KEY=
+GLITCHTIP_DB_PASSWORD=
+GLITCHTIP_DOMAIN=https://errors.bh6340.me
+# 初始化拿到 DSN 后填写：后端用内部地址 glitchtip:8000，前端用公网域名
+SENTRY_DSN=
+VITE_SENTRY_DSN=
 ```
 
 ---
@@ -635,6 +644,7 @@ ICube/
 10. **图片处理流水线**：Pillow 压缩（>2048px 缩小）、1:1 裁剪、WebP 转换
 11. **公式图片双字段**：`thumbnail_file`（用户上传）+ `thumbnail_path`（公式库引用）
 12. **JWT 认证兼容**：`CachedJWTAuthentication` 验证失败返回 None，兼容只读权限
+13. **错误追踪**：自建 GlitchTip（Sentry SDK 兼容）收集 Django/Celery 异常，`before_send` 过滤 4xx 并脱敏请求头/查询参数
 
 ### 前端特性
 
@@ -652,6 +662,7 @@ ICube/
 12. **公式编辑器**：点击式键盘输入记号，图片上传或公式库选择；支持「复制公式」从已有公式快速填充表单
 13. **401 自动清除登录态**：响应拦截器检测 401 + 本地有 Token → 自动清除并提示
 14. **错误提示防抖**：相同错误 3 秒内只弹一次，配合 Element Plus grouping 合并
+15. **前端错误追踪**：`@sentry/vue` 捕获组件/全局/未处理 Promise 与网络/5xx 请求，构建期通过 `VITE_SENTRY_DSN` 注入，未配置时自动关闭
 
 ### 移动端 App 特性
 
@@ -988,6 +999,8 @@ docker compose exec api pytest                            # 运行测试（pytes
 | `fastapi` | `cube_fastapi/Dockerfile` | FastAPI 微服务（打乱公式生成器） |
 | `celery_worker` | `cube_api/Dockerfile` | Celery Worker（异步任务执行） |
 | `celery_beat` | `cube_api/Dockerfile` | Celery Beat（定时任务调度） |
+| `glitchtip_db` | `postgres:18` | GlitchTip 专用 PostgreSQL 数据库 |
+| `glitchtip` | `glitchtip/glitchtip:6` | 自建错误追踪（all_in_one：Web + 后台任务），公网经 Cloudflare Tunnel `errors.bh6340.me` 访问 |
 
 **请求流转**：
 ```
@@ -999,10 +1012,11 @@ docker compose exec api pytest                            # 运行测试（pytes
 /docs/*   → Nginx → ./docs（Docsify 文档站点）
 /code/*   → Nginx → ./cube_api（后端源码只读，供 Docsify 代码面板 fetch）
 /apk/*    → Nginx → ./downloads（APK 下载目录）
+errors.bh6340.me → Cloudflare Tunnel → glitchtip:8000（错误追踪）
 /*        → Nginx → front:8 → Vue SPA
 ```
 
-**持久化**：`mysql_data`、`redis_data` 数据卷；`./cube_api/media` 绑定目录；`init_data.sql` 仅首次启动执行；禁止 `docker compose down -v`。
+**持久化**：`mysql_data`、`redis_data`、`glitchtip_pgdata`、`glitchtip_uploads` 数据卷；`./cube_api/media` 绑定目录；`init_data.sql` 仅首次启动执行；禁止 `docker compose down -v`。
 
 ### 移动端 App 构建（Android APK）
 

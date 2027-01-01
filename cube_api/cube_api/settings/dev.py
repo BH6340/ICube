@@ -647,3 +647,10 @@ CORS_ALLOWED_ORIGINS = [
 # 仅用于开发联调。prod.py 继承本文件后必须显式覆盖为 False，
 # 否则生产环境的 CORS_ALLOWED_ORIGINS 白名单不会生效
 CORS_ALLOW_ALL_ORIGINS = True
+
+# ==================== 错误追踪配置 ====================
+
+# 仅在非测试模式且配置了 SENTRY_DSN 时初始化（自建 GlitchTip / Sentry SDK）
+from utils.sentry_init import init_sentry
+
+init_sentry()

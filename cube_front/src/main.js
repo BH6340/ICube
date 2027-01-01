@@ -4,6 +4,7 @@ import App from './App.vue'
 import router from './router' // 1.1 导入路由配置
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css' //
+import { initSentry } from './utils/sentry'
 
 const app = createApp(App)
 
@@ -27,5 +28,8 @@ window.addEventListener('error', (event) => {
     console.warn('Ignoring toLowerCase error from library:', event.error.message)
   }
 })
+
+// 在自定义 errorHandler 之后初始化，Sentry 会包装并保留原有处理逻辑
+initSentry(app, router)
 
 app.mount('#app')
