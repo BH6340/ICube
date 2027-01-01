@@ -103,7 +103,7 @@ ICube 项目 `.trae/skills/` 目录下共有 24 个 Skill，分为三类：
 
 | Skill | 触发条件 | 使用频率 |
 |-------|---------|---------|
-| **doc-update-sync** | 代码改动后需要同步 docs/wiki/修改日志/README | ⭐⭐⭐ 高 |
+| **doc-update-sync** | 代码改动后需要同步 docs/修改日志/README | ⭐⭐⭐ 高 |
 
 ### Skill 管理
 

@@ -1,32 +1,47 @@
 - [首页](README.md)
 
-- Wiki — 项目架构
-  - [00 目录索引](wiki/00_目录索引.md)
-  - [01 项目概述](wiki/01_项目概述.md)
-  - [02 整体架构与服务拓扑](wiki/02_整体架构与服务拓扑.md)
-  - [03 技术栈与依赖](wiki/03_技术栈与依赖.md)
-  - [04 后端架构总览](wiki/04_后端架构总览.md)
-  - [05 后端配置层 settings](wiki/05_后端配置层_settings.md)
-  - [06 后端工具层 utils](wiki/06_后端工具层_utils.md)
-  - [07 accounts 模块](wiki/07_accounts_模块.md)
-  - [08 forum 模块](wiki/08_forum_模块.md)
-  - [09 formula 模块](wiki/09_formula_模块.md)
-  - [10 shop 模块](wiki/10_shop_模块.md)
-  - [11 home 模块](wiki/11_home_模块.md)
-  - [12 timer 模块](wiki/12_timer_模块.md)
-  - [13 前端架构](wiki/13_前端架构.md)
-  - [14 部署与运维](wiki/14_部署与运维.md)
-  - [15 关键设计模式与约定](wiki/15_关键设计模式与约定.md)
-  - [16 已知问题与优化点](wiki/16_已知问题与优化点.md)
-  - [17 OCR 公式识别技术](wiki/17_OCR公式识别技术.md)
-  - [18 智能魔方功能实现详解](wiki/18_智能魔方功能实现详解.md)
-  - [19 DuckDNS HTTPS 反向代理服务](wiki/19_DuckDNS_HTTPS反向代理服务.md)
-  - [20 SSH 隧道连接数据库](wiki/20_SSH隧道连接数据库.md)
-  - [21 数据库备份与 Redis 持久化](wiki/21_数据库备份与Redis持久化.md)
-  - [22 FastAPI 微服务](wiki/22_FastAPI微服务.md)
-  - [23 通知系统与 WebSocket](wiki/23_通知系统与WebSocket实时推送.md)
-  - [24 Celery 异步任务](wiki/24_Celery异步任务系统.md)
-  - [99 附录 模块依赖关系图](wiki/99_附录_模块依赖关系图.md)
+- 总览与架构
+  - [目录索引](目录索引.md)
+  - [项目概述](01-总览与架构/项目概述.md)
+  - [整体架构与服务拓扑](01-总览与架构/整体架构与服务拓扑.md)
+  - [技术栈与依赖](01-总览与架构/技术栈与依赖.md)
+
+- 02 后端
+  - [后端架构总览](02-后端/后端架构总览.md)
+  - [配置层 settings](02-后端/配置层_settings.md)
+  - [工具层 utils](02-后端/工具层_utils.md)
+  - [关键设计模式与约定](02-后端/关键设计模式与约定.md)
+  - [已知问题与优化点](02-后端/已知问题与优化点.md)
+
+- 03 模块
+  - [accounts 模块](03-模块/accounts_模块.md)
+  - [forum 模块](03-模块/forum_模块.md)
+  - [formula 模块](03-模块/formula_模块.md)
+  - [shop 模块](03-模块/shop_模块.md)
+  - [home 模块](03-模块/home_模块.md)
+  - [timer 模块](03-模块/timer_模块.md)
+
+- 04 客户端
+  - [前端架构](04-客户端/前端架构.md)
+
+- 05 基础设施
+  - [FastAPI 微服务](05-基础设施/FastAPI微服务.md)
+  - [Celery 异步任务](05-基础设施/Celery异步任务系统.md)
+  - [通知系统与 WebSocket](05-基础设施/通知系统与WebSocket实时推送.md)
+
+- 06 运维
+  - [部署与运维](06-运维/部署与运维.md)
+  - [DuckDNS HTTPS 反向代理服务](06-运维/DuckDNS_HTTPS反向代理服务.md)
+  - [SSH 隧道连接数据库](06-运维/SSH隧道连接数据库.md)
+  - [数据库备份与 Redis 持久化](06-运维/数据库备份与Redis持久化.md)
+
+- 07 专题
+  - [OCR 公式识别技术](07-专题/OCR公式识别技术.md)
+  - [智能魔方功能实现详解](07-专题/智能魔方功能实现详解.md)
+
+- 08 参考
+  - [ICube 项目总结](08-参考/ICube%20魔方学习网站项目总结.md)
+  - [ICube 面试](08-参考/ICube面试.md)
 
 - Guides — 操作指南
   - [测试文档](guides/测试文档.md)
@@ -37,10 +52,10 @@
   - [指令速查](guides/指令速查.md)
   - [日志查看指南](guides/日志查看指南.md)
 
-- Reference — 参考资料
-  - [ICube项目总结](reference/ICube%20魔方学习网站项目总结.md)
-  - [ICube面试](reference/ICube面试.md)
+- 99 附录
+  - [模块依赖关系图](99-附录/模块依赖关系图.md)
 
 - 其他
+  - [待更新功能](待更新功能.md)
   - [修改日志](修改日志.md)
   - [代码路径索引](代码路径索引.md)

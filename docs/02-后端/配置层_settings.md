@@ -311,7 +311,7 @@ Celery 异步任务系统配置，Broker 独立使用 Redis db2，与主缓存�
 
 **禁用 `mingle`**：Worker 启动时关闭 `worker_enable_remote_control=False` + 启动参数 `--without-mingle`，避免 Worker 间同步状态导致的启动延迟和网络波动问题，单机部署无此需求。
 
-> Celery 完整架构与任务清单见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
+> Celery 完整架构与任务清单见 [Celery异步任务系统.md](../05-基础设施/Celery异步任务系统.md)。
 
 #### Django Channels 配置
 
@@ -349,7 +349,7 @@ if _IS_TEST:
     }
 ```
 
-> WebSocket 与通知系统的完整实现见 [23_通知系统与WebSocket实时推送.md](./23_通知系统与WebSocket实时推送.md)。
+> WebSocket 与通知系统的完整实现见 [通知系统与WebSocket实时推送.md](../05-基础设施/通知系统与WebSocket实时推送.md)。
 
 ### 5.2 prod.py — 生产配置（[prod.py](/code/cube_api/cube_api/settings/prod.py)）
 

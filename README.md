@@ -777,7 +777,7 @@ ICube/
 | `/api/shop/addresses/{id}/` | PUT/DELETE | 更新/删除地址 |
 | `/api/shop/addresses/{id}/set_default/` | POST | 设置默认地址 |
 
-> 售后审核、退款、换货重发等操作在 Django Admin 完成；缓存兜底清理可执行 `python manage.py clear_shop_cache`，详见 [10_shop_模块.md](docs/wiki/10_shop_模块.md)。
+> 售后审核、退款、换货重发等操作在 Django Admin 完成；缓存兜底清理可执行 `python manage.py clear_shop_cache`，详见 [shop_模块.md](docs/03-模块/shop_模块.md)。
 
 ### 计时器 API (`/api/timer/`)
 

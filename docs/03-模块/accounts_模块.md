@@ -238,7 +238,7 @@ JWT Token 黑名单管理（无状态 JWT + 黑名单注销机制）。
 - **重试策略**：失败自动重试 3 次，每次间隔 60 秒（`@shared_task(bind=True, max_retries=3, default_retry_delay=60)`）
 - **触发时机**：`send_code` 方法中，真邮箱且 SMTP 开启时调用 `.delay()` 立即返回
 
-> Celery 任务配置与部署详见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
+> Celery 任务配置与部署详见 [Celery异步任务系统.md](../05-基础设施/Celery异步任务系统.md)。
 
 **SMTP 开关机制**：`EMAIL_SMTP_ENABLED=False` 时，所有邮箱都用 `999999` 固定验证码，不实际发送邮件。适用于服务器 SMTP 端口被封的场景。
 

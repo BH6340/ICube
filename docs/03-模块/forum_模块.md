@@ -138,7 +138,7 @@
 - **同步机制**：Celery Beat 每 5 分钟执行 `sync_forum_view_count` 任务，调用 `PostCacheService.sync_all_views()` 将缓存增量批量更新到 `Post.view_count` 字段
 - **一致性保障**：应用重启、帖子详情查询未命中缓存时，从 DB 读取并回填 Redis；同步后删除对应缓存 key，防止重复计数
 
-> Celery Beat 定时任务配置详见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
+> Celery Beat 定时任务配置详见 [Celery异步任务系统.md](../05-基础设施/Celery异步任务系统.md)。
 
 #### PostInteractionService（[L180-L345](/code/cube_api/cube_api/apps/forum/services.py#L180-L345)）
 
@@ -207,6 +207,6 @@ forum 模块通过 Celery 实现两类异步场景：
 | `process_post_image` | 异步任务 | 图片上传后立即 `.delay()` 触发 | 后台压缩（max_width=1200）、裁剪、WebP 转换，完成后更新 `PostImage.image` 字段 |
 | `sync_forum_view_count` | 定时任务 | Celery Beat 每 5 分钟 | 批量将 Redis 浏览量缓存同步到 `Post.view_count` 字段 |
 
-> 任务定义与调度配置详见 [24_Celery异步任务系统.md](./24_Celery异步任务系统.md)。
+> 任务定义与调度配置详见 [Celery异步任务系统.md](../05-基础设施/Celery异步任务系统.md)。
 
 ***
