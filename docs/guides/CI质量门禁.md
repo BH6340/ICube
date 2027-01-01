@@ -183,6 +183,8 @@ updates:
 
 已用 `pre-commit run ruff-check --all-files` 验证全仓库通过，并已移除 `backend-check` 中 Ruff 步骤的 `continue-on-error: true`，现在 `ruff check cube_api/` 失败会真正阻断 CI。后续新增代码需保持 Ruff 通过（pre-commit 也会在提交前检查）。
 
+注意：`cube_api/` 下同时存在 `ruff.toml` 与 `pyproject.toml`，Ruff 会优先读取 `ruff.toml`；已在 `ruff.toml` 的 `ignore` 中补充 `E402`（Django asgi/settings 脚本在 `django.setup()` 后导入属于正常写法），与 pre-commit 的 `--ignore E402` 及 `pyproject.toml` 设置保持一致。
+
 ## 3. 涉及文件与改动清单（已实施）
 
 1. [.github/workflows/cicd.yml](/code/.github/workflows/cicd.yml)

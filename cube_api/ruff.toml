@@ -49,6 +49,7 @@ ignore = [
     "N",       # 命名规范 — 与 Django 命名习惯有冲突（如模型字段名）
     "C90",     # McCabe 复杂度 — 老代码重构成本高
     "ANN",     # 类型注解缺失 — 老项目全面补齐成本高
+    "E402",    # 模块级 import 不在文件顶部 — Django asgi/settings/脚本在 django.setup() 后导入属正常写法
 ]
 
 # 按文件忽略特定规则
