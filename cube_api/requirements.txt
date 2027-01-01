@@ -43,7 +43,7 @@ rpds-py==0.30.0
 sentry-sdk==3.1.0
 sqlparse==0.6.1
 types-PyYAML==6.0.12.20260508
-typing_extensions==4.15.0
+typing_extensions==4.16.0
 tzdata==2026.2
 uritemplate==4.2.0
 win32_setctime==1.2.0
