@@ -1,4 +1,4 @@
-asgiref==3.11.1
+asgiref==3.14.0
 attrs==26.1.0
 celery==5.4.0
 channels==4.2.0
