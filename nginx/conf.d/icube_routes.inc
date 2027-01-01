@@ -35,6 +35,21 @@
         proxy_send_timeout 3600s;
     }
 
+    # Sentry 同源上报隧道：前端 POST /api/report，由 Nginx 转发到 GlitchTip，避免广告拦截和跨域预检
+    # 注意：project_id 与 sentry_key 对应 GlitchTip 的 icube-frontend 项目，重建项目或轮换 key 后需同步更新
+    location = /api/report {
+        client_max_body_size 2m;
+        proxy_pass http://glitchtip:8000/api/2/envelope/?sentry_version=7&sentry_key=05a95a549c244d6494007ae563f5cb97&sentry_client=sentry.javascript.vue%2F11.30.0;
+
+        proxy_set_header Host errors.bh6340.me;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 30s;
+    }
+
     # 保留 /api/ 前缀并转发给 Compose 中的 api 服务
     location /api/ {
         proxy_pass http://api:8000;

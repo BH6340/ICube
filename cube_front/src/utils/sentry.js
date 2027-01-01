@@ -48,10 +48,13 @@ export function initSentry(app, router) {
 
   const rawRate = Number(import.meta.env.VITE_SENTRY_TRACES_SAMPLE_RATE || 0.1)
   const tracesSampleRate = Number.isFinite(rawRate) ? Math.min(Math.max(rawRate, 0), 1) : 0.1
+  // 生产构建走同源 /api/report，由 Nginx 转发到 GlitchTip，避免广告拦截与跨域预检；本地 dev 保持直连 DSN
+  const tunnel = import.meta.env.PROD ? '/api/report' : undefined
 
   Sentry.init({
     app,
     dsn,
+    tunnel,
     environment: import.meta.env.VITE_SENTRY_ENVIRONMENT || import.meta.env.MODE,
     integrations: [Sentry.browserTracingIntegration({ router })],
     tracesSampleRate,
