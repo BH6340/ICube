@@ -18,7 +18,7 @@
     "echarts": "^6.1.0",
     "element-plus": "^2.14.0",
     "github-markdown-css": "^5.9.0",
-    "highlight.js": "^11.11.1",
+    "highlight.js": "^11.13.0",
     "marked": "^18.0.4",
     "pinia": "^3.0.4",
     "qrcode": "^1.5.4",
