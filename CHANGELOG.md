@@ -312,6 +312,8 @@
 - ci: push dev 合并 main 后自动按需部署 (a31c00c)
 - ci(deploy): 改用 Cloudflare Tunnel 连接本地 WSL (4c2a4bb)
 - ci(deploy): SSH 部署增加隧道瞬断重试 (c1d9a45)
+- ci: 增强 CI 质量门禁并升级依赖 (8ad6e21)
+- ci: 补充 Ruff E402 忽略规则 (89e6a7e)
 
 
 ## build - 构建
