@@ -100,6 +100,7 @@
 - feat(shop): 售后申请与退款换货流程 (a8321af)
 - feat(shop): 新增订单详情、评价与售后前端页面 (72b7aac)
 - feat(shop): 新增清理商城缓存管理命令 (72115ed)
+- feat: 接入自建 GlitchTip 错误追踪 (507475c)
 
 
 ## fix - 修复
@@ -182,6 +183,7 @@
 - fix(deploy): 镜像构建失败时重试并回退本地缓存基础镜像 (cd49625)
 - fix(notifications): 补全商城通知文案并支持点击跳转 (3d9535c)
 - fix(deploy): 默认不再强制拉取基础镜像 (0599af7)
+- fix: 前端 Sentry 改走同源上报隧道 (01e4315)
 
 
 ## docs - 文档
@@ -246,6 +248,9 @@
 - docs: 记录 Cloudflare Tunnel 部署改造 (5ecfe5f)
 - docs: 同步通知接口契约与 WSL 部署备份文档 (517a4ab)
 - docs: 更新 WSL 环境配置相关文档 (969f9ed)
+- docs: 同步商城闭环、缓存、通知与部署文档 (92a1828)
+- docs: 新增待更新功能文档 (218bfac)
+- docs: 文档按分区重组并去编号化 (472976d)
 
 
 ## refactor - 重构
