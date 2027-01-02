@@ -630,32 +630,37 @@ def drill_redis():
     require_image(REDIS_IMAGE)
     name = container_name('redis')
     log(f'[Redis] 使用 RDB: {display_path(rdb_path)}，AOF: {display_path(aof_path)}（成员数 {aof_members}）')
-    with tempfile.TemporaryDirectory(prefix='icube_restore_drill_redis_') as tmpdir:
-        try:
-            shutil.copy2(rdb_path, Path(tmpdir) / 'dump.rdb')
-            result = run_text(
-                [
-                    'docker', 'run', '-d', '--rm', '--name', name,
-                    '-v', f'{tmpdir}:/data',
-                    REDIS_IMAGE,
-                    'redis-server', '--dir', '/data', '--dbfilename', 'dump.rdb',
-                    '--appendonly', 'no', '--save', '',
-                ],
-                timeout=60,
-            )
-            if result.returncode != 0:
-                detail = tail_text(result.stderr or result.stdout, 3)
-                raise RuntimeError(f'启动 Redis 临时容器失败: {detail}')
-            rdb_keys = wait_for_redis(name)
-            log(f'[Redis] RDB 加载校验通过: keys={rdb_keys}')
-            return {
-                'rdb_file': display_path(rdb_path),
-                'rdb_keys': rdb_keys,
-                'aof_file': display_path(aof_path),
-                'aof_members': aof_members,
-            }
-        finally:
-            cleanup_container(name)
+    try:
+        create_result = run_text(
+            [
+                'docker', 'create', '--name', name,
+                REDIS_IMAGE,
+                'redis-server', '--dir', '/data', '--dbfilename', 'dump.rdb',
+                '--appendonly', 'no', '--save', '',
+            ],
+            timeout=60,
+        )
+        if create_result.returncode != 0:
+            detail = tail_text(create_result.stderr or create_result.stdout, 3)
+            raise RuntimeError(f'创建 Redis 临时容器失败: {detail}')
+        copy_result = run_text(['docker', 'cp', str(rdb_path), f'{name}:/data/dump.rdb'], timeout=60)
+        if copy_result.returncode != 0:
+            detail = tail_text(copy_result.stderr or copy_result.stdout, 3)
+            raise RuntimeError(f'复制 RDB 到 Redis 临时容器失败: {detail}')
+        start_result = run_text(['docker', 'start', name], timeout=60)
+        if start_result.returncode != 0:
+            detail = tail_text(start_result.stderr or start_result.stdout, 3)
+            raise RuntimeError(f'启动 Redis 临时容器失败: {detail}')
+        rdb_keys = wait_for_redis(name)
+        log(f'[Redis] RDB 加载校验通过: keys={rdb_keys}')
+        return {
+            'rdb_file': display_path(rdb_path),
+            'rdb_keys': rdb_keys,
+            'aof_file': display_path(aof_path),
+            'aof_members': aof_members,
+        }
+    finally:
+        cleanup_container(name)
 
 
 def execute_checks():
