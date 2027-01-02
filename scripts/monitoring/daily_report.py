@@ -2,17 +2,20 @@
 """
 每日汇总报告 — 每日 08:00 发送
 
-采集：容器状态、磁盘、MySQL、Redis、API 请求统计
+采集：容器状态、磁盘、MySQL、Redis、API 请求统计、备份恢复演练状态
 """
 
+import html
+import json
 import os
 import re
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent
+PROJECT_ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from send_alert import send_email
@@ -127,6 +130,84 @@ def get_api_status():
     """
 
 
+def get_restore_drill_status():
+    state_file = PROJECT_ROOT / "logs" / "restore-drill-state.json"
+    if not state_file.is_file():
+        return "<tr><td colspan='2' style='color:#e67e22'>未执行（无状态文件）</td></tr>"
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return f"<tr><td colspan='2' style='color:#e74c3c'>状态文件读取失败: {html.escape(str(exc))}</td></tr>"
+    if not isinstance(state, dict):
+        return "<tr><td colspan='2' style='color:#e74c3c'>状态文件格式异常</td></tr>"
+
+    try:
+        interval_days = max(1, int(os.environ.get("RESTORE_DRILL_INTERVAL_DAYS", "7")))
+    except ValueError:
+        interval_days = 7
+
+    result = state.get("last_result", "unknown")
+    last_success = state.get("last_success_at") or "-"
+    last_attempt = state.get("last_attempt_at") or "-"
+    duration = state.get("duration_seconds")
+    duration_text = f"{duration}s" if duration is not None else "-"
+
+    stale = True
+    if state.get("last_success_at"):
+        try:
+            success_time = datetime.fromisoformat(state["last_success_at"])
+            if success_time.tzinfo is None:
+                success_time = success_time.astimezone()
+            stale = datetime.now().astimezone() - success_time >= timedelta(days=interval_days)
+        except (TypeError, ValueError):
+            stale = True
+
+    if result == "success" and not stale:
+        color = "#48c977"
+        result_text = "成功"
+    elif result == "success" and stale:
+        color = "#e74c3c"
+        result_text = f"已过期（超过 {interval_days} 天未成功）"
+    else:
+        color = "#e74c3c"
+        result_text = {"failed": "失败"}.get(result, str(result))
+
+    checks = state.get("checks") or {}
+
+    def check_summary(item, detail_builder):
+        if not isinstance(item, dict) or not item:
+            return "无数据"
+        if not item.get("ok"):
+            return f"失败：{html.escape(str(item.get('error', '未知错误'))[:120])}"
+        return html.escape(detail_builder(item))
+
+    mysql_text = check_summary(
+        checks.get("mysql"),
+        lambda item: f"表 {item.get('actual_tables', '?')}/{item.get('expected_tables', '?')}，{item.get('file', '-')}",
+    )
+    glitchtip_text = check_summary(
+        checks.get("glitchtip"),
+        lambda item: f"表 {item.get('actual_tables', '?')}/{item.get('expected_tables', '?')}，{item.get('file', '-')}",
+    )
+    redis_text = check_summary(
+        checks.get("redis"),
+        lambda item: f"keys={item.get('rdb_keys', '?')}，AOF 成员={item.get('aof_members', '?')}",
+    )
+
+    rows = (
+        f"<tr><td>上次结果</td><td style='color:{color};font-weight:bold'>{result_text}</td></tr>"
+        f"<tr><td>上次成功时间</td><td>{html.escape(str(last_success))}</td></tr>"
+        f"<tr><td>上次尝试时间</td><td>{html.escape(str(last_attempt))}</td></tr>"
+        f"<tr><td>耗时</td><td>{duration_text}</td></tr>"
+        f"<tr><td>MySQL</td><td>{mysql_text}</td></tr>"
+        f"<tr><td>GlitchTip PostgreSQL</td><td>{glitchtip_text}</td></tr>"
+        f"<tr><td>Redis</td><td>{redis_text}</td></tr>"
+    )
+    if state.get("error"):
+        rows += f"<tr><td>错误</td><td style='color:#e74c3c'>{html.escape(str(state['error'])[:300])}</td></tr>"
+    return rows
+
+
 def build_html():
     today = datetime.now().strftime("%Y-%m-%d")
     return f"""
@@ -161,6 +242,12 @@ def build_html():
     <table border="1" cellpadding="6" style="border-collapse:collapse;width:100%;">
     <tr style="background:#f8f9fa"><th>指标</th><th>值</th><th>指标</th><th>值</th></tr>
     {get_api_status()}
+    </table>
+
+    <h3 style="color:#2c3e50; border-bottom:2px solid #3498db; padding-bottom:5px;">备份恢复演练</h3>
+    <table border="1" cellpadding="6" style="border-collapse:collapse;width:100%;">
+    <tr style="background:#f8f9fa"><th>项目</th><th>结果</th></tr>
+    {get_restore_drill_status()}
     </table>
 
     <p style="color:#95a5a6;font-size:12px;margin-top:20px;">由 ICube 监控系统自动生成 — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>

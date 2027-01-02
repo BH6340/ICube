@@ -17,6 +17,8 @@ CRON_ENTRIES="
 */10 * * * * $PYTHON3 $SCRIPT_DIR/check_api_errors.py >> /var/log/icube/monitor.log 2>&1
 # 每日 08:00：每日汇总报告
 0 8 * * * $PYTHON3 $SCRIPT_DIR/daily_report.py >> /var/log/icube/monitor.log 2>&1
+# 每小时第 17 分钟：备份恢复演练到期检查（距上次成功 >=7 天才执行）
+17 * * * * bash $SCRIPT_DIR/../backup/restore_drill.sh --if-due >/dev/null 2>&1
 # 每日凌晨 02:00：清理30天前的监控日志
 0 2 * * * find /var/log/icube/ -name "cube-*.log.*" -mtime +30 -delete
 "

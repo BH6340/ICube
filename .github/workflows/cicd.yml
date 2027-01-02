@@ -342,6 +342,30 @@ jobs:
         run: docker compose config -q
 
   # ===========================================================================
+  # 文档漂移检查 Job（警告模式，不阻断 auto-merge 与部署）
+  # ===========================================================================
+  # 职责：push 到 dev 时检查代码/配置变更后是否有更新的文档提交
+  # 规则：只警告不阻断（continue-on-error + 脚本默认返回 0），不加入 auto-merge 的 needs
+  # 基线：docs/.last_doc_commit；需要完整历史（fetch-depth: 0）
+  # ===========================================================================
+  docs-drift-check:
+    name: 文档同步检查（警告）
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 检查文档漂移（仅警告，不阻断）
+        continue-on-error: true
+        run: python scripts/ci/check_doc_drift.py
+
+  # ===========================================================================
   # 前置 Job：自动合并 dev → main
   # ===========================================================================
   # 职责：CI 通过后自动将 dev 合并到 main，保持 main 与 dev 同步

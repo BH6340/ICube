@@ -5,6 +5,7 @@
 #   0 22 * * * /opt/icube/scripts/backup.sh >> /opt/icube/logs/backup-cron.log 2>&1
 # --------------------------------------------------------------
 set -u
+set -o pipefail
 
 # 项目根目录（部署到服务器后如果不是 /opt/icube 请改这里）
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

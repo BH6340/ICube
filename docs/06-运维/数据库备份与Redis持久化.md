@@ -93,7 +93,7 @@ ICube 是有状态的 Web 应用，核心数据存放在 MySQL（业务数据）
 
 #### server_backup.sh（[scripts/server_backup.sh](file:///e:/BH/PyStudy/ICube/scripts/server_backup.sh)）
 
-**用途**：Shell 包装器，供 crontab 定时调度调用 `server_db_dump.py`。
+**用途**：Shell 包装器，供 crontab 定时调度调用 `server_db_dump.py`，并在 MySQL 导出后顺带将 `glitchtip_db` 导出到 `backups/glitchtip/`（保留 7 天，容器未运行时跳过）。
 
 ```bash
 bash scripts/server_backup.sh
@@ -126,6 +126,7 @@ bash scripts/server_backup.sh
 | 备份类型 | 频率 | 保留天数 | 存储位置 |
 |---------|------|---------|---------|
 | MySQL 全量 | 每日 22:00 | 7 天 | Git 仓库（init_data.sql 历史版本）+ 服务器本地 |
+| GlitchTip PostgreSQL | 每日 22:00 | 7 天 | `backups/glitchtip/` |
 | Redis RDB | 每日 22:05 | 7 天 | `data/redis_backup/` |
 | Redis AOF | 每日 22:05 | 7 天 | `data/redis_backup/` |
 
@@ -535,6 +536,19 @@ docker compose exec redis redis-cli DBSIZE
 docker compose exec redis redis-cli GET "user_instance_cache_1"
 docker compose exec redis redis-cli ZCARD "user:1:sessions"
 ```
+
+### 6.7 自动恢复演练（每周）
+
+已配置每小时检查一次的自动恢复演练（cron 使用 `--if-due`，距上次成功 ≥ 7 天才真正执行）：
+
+- **入口脚本**：`bash scripts/backup/restore_drill.sh --force`（立即执行）或 `--if-due`（到期才执行），核心逻辑在 `scripts/backup/restore_drill.py`
+- **验证范围**：
+  - MySQL：最新 `data/init_data.sql`（或 `init_data.sql.backup_*`）导入临时 `mysql:8.0` 容器，校验表数、关键表和迁移记录
+  - GlitchTip：最新 `backups/glitchtip/glitchtip_*.sql.gz` 导入临时 `postgres:18` 容器，校验表数与 `django_migrations`
+  - Redis：最新 RDB 在临时 `redis:7-alpine` 容器中加载并校验 key 数，AOF 压缩包校验完整性与 `appendonlydir/appendonly.aof.manifest` 清单（不重放）
+- **状态与日志**：`logs/restore-drill-state.json`、`logs/restore-drill.log`
+- **失败告警**：调用 `scripts/monitoring/send_alert.py` 发送邮件，并在每日 08:00 汇总报告中展示状态
+- **隔离原则**：只读备份文件，使用独立临时容器，不映射端口、不挂载生产数据卷；演练结果与限制详见 [文档漂移检查与备份恢复演练](../../guides/文档漂移检查与备份恢复演练.md)
 
 ---
 
