@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 # ICube CI/CD 工作流
 # ============================================================================
 # 触发条件：
@@ -74,7 +74,7 @@ jobs:
       !contains(toJSON(github.event.commits), '[deploy]')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2           # push 场景需要 HEAD~1；PR 场景会 fetch base
 
@@ -179,7 +179,7 @@ jobs:
       !contains(toJSON(github.event.commits), '[deploy]')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
@@ -242,7 +242,7 @@ jobs:
       !contains(toJSON(github.event.commits), '[deploy]')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
@@ -297,7 +297,7 @@ jobs:
       !contains(toJSON(github.event.commits), '[deploy]')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
@@ -353,7 +353,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -391,7 +391,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ secrets.WEB_DEPLOY_TOKEN }}
@@ -472,7 +472,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ secrets.WEB_DEPLOY_TOKEN }}
@@ -610,7 +610,7 @@ jobs:
     outputs:
       has_code_change: ${{ steps.check.outputs.has_change }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: 检测代码变更
@@ -711,7 +711,7 @@ jobs:
     permissions:
       contents: write              # 需要写权限才能 force push 到 dev
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0           # 完整历史，确保 dev 分支存在
           token: ${{ secrets.WEB_DEPLOY_TOKEN }}
@@ -743,7 +743,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0           # 需要完整 git log
           token: ${{ secrets.WEB_DEPLOY_TOKEN }}
