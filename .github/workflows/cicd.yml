@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 # ICube CI/CD 工作流
 # ============================================================================
 # 触发条件：
@@ -201,7 +201,7 @@ jobs:
           echo "前端变更文件数: $CHANGED"
 
       # ---- Node.js 环境 ----
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         if: steps.changed-frontend.outputs.any_changed == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
