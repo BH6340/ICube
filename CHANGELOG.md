@@ -186,6 +186,7 @@
 - fix(notifications): 补全商城通知文案并支持点击跳转 (3d9535c)
 - fix(deploy): 默认不再强制拉取基础镜像 (0599af7)
 - fix: 前端 Sentry 改走同源上报隧道 (01e4315)
+- fix(backup): 修复恢复演练 Redis 临时目录权限错误 (fd49498)
 
 
 ## docs - 文档
