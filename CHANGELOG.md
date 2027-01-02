@@ -101,6 +101,7 @@
 - feat(shop): 新增订单详情、评价与售后前端页面 (72b7aac)
 - feat(shop): 新增清理商城缓存管理命令 (72115ed)
 - feat: 接入自建 GlitchTip 错误追踪 (507475c)
+- feat(deploy): 增加部署后 Smoke 检查与 Kuma 监控脚本 (73bf3ff)
 
 
 ## fix - 修复
