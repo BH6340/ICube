@@ -20,6 +20,8 @@ from send_alert import send_email
 CONTAINERS = [
     "icube_db", "icube_redis", "icube_api",
     "icube_front", "icube_nginx", "icube_cloudflared",
+    "icube_fastapi", "icube_celery_worker", "icube_celery_beat",
+    "icube_glitchtip", "icube_glitchtip_db",
 ]
 
 REQUEST_PATTERN = re.compile(

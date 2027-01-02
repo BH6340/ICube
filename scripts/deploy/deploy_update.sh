@@ -9,6 +9,7 @@
 #   仅更新后端(含celery)：bash scripts/deploy/deploy_update.sh --api-only
 #   仅重启 celery：      bash scripts/deploy/deploy_update.sh --celery
 #   仅更新 fastapi：     bash scripts/deploy/deploy_update.sh --fastapi
+#   跳过部署后 smoke：   bash scripts/deploy/deploy_update.sh --skip-smoke
 #   CI/CD 全量部署：     bash scripts/deploy/deploy_update.sh --non-interactive --force-sync --backup-db --post-backup
 #   仅构建重启(回滚用)： bash scripts/deploy/deploy_update.sh --non-interactive --skip-migrate --skip-healthcheck
 
@@ -46,6 +47,7 @@ trap 'on_error $LINENO' ERR
 # ============================== 参数解析 ==============================
 NON_INTERACTIVE=false
 SKIP_HEALTHCHECK=false
+SKIP_SMOKE=false
 SKIP_MIGRATE=false
 FORCE_SYNC=false          # 强制同步远程代码（git reset --hard origin/main）
 BACKUP_DB_BEFORE_MIGR=false  # 迁移前备份数据库，失败自动回滚
@@ -61,6 +63,7 @@ for arg in "$@"; do
     case "$arg" in
         --non-interactive)    NON_INTERACTIVE=true ;;
         --skip-healthcheck)   SKIP_HEALTHCHECK=true ;;
+        --skip-smoke)         SKIP_SMOKE=true ;;
         --skip-migrate)       SKIP_MIGRATE=true ;;
         --force-sync)         FORCE_SYNC=true ;;
         --backup-db)          BACKUP_DB_BEFORE_MIGR=true ;;
@@ -173,8 +176,8 @@ healthcheck() {
     while [ $attempt -le $max_retries ]; do
         info "健康检查 第 $attempt/$max_retries 次（Host: $HEALTHCHECK_HOST）..."
 
-        HTTP_CODE=$(curl -fsS -o /dev/null -w "%{http_code}" -H "Host: $HEALTHCHECK_HOST" http://127.0.0.1/ 2>/dev/null || echo "000")
-        API_CODE=$(curl -fsS -o /dev/null -w "%{http_code}" -H "Host: $HEALTHCHECK_HOST" http://127.0.0.1/api/home/banners/ 2>/dev/null || echo "000")
+        HTTP_CODE=$(curl -fsS -o /dev/null -w "%{http_code}" -H "Host: $HEALTHCHECK_HOST" http://127.0.0.1/ 2>/dev/null) || HTTP_CODE="000"
+        API_CODE=$(curl -fsS -o /dev/null -w "%{http_code}" -H "Host: $HEALTHCHECK_HOST" http://127.0.0.1/api/home/banners/ 2>/dev/null) || API_CODE="000"
 
         if [ "$HTTP_CODE" = "200" ] && [ "$API_CODE" = "200" ]; then
             pass "健康检查通过 (前端: $HTTP_CODE, API: $API_CODE)"
@@ -186,7 +189,8 @@ healthcheck() {
         attempt=$((attempt + 1))
     done
 
-    fail "健康检查失败 (前端: $HTTP_CODE, API: $API_CODE)"
+    echo -e "${RED}❌ 健康检查失败 (前端: $HTTP_CODE, API: $API_CODE)${NC}"
+    return 1
 }
 
 # ============================== 数据库配置 ==============================
@@ -571,19 +575,33 @@ fi
 # ============================== [6/6] 健康检查 + 自动回滚 ==============================
 echo ""
 if [ "$SKIP_HEALTHCHECK" = true ]; then
-    info "[6/6] 已跳过健康检查"
+    info "[6/6] 已跳过健康检查与部署后 smoke"
 elif [ "$ROLLBACK_MODE" = true ]; then
     info "[6/6] 回滚模式下跳过健康检查（由调用方处理）"
 else
-    info "[6/6] 健康检查 + 自动回滚..."
+    info "[6/6] 健康检查 + 部署后 smoke + 自动回滚..."
 
     set +e
     healthcheck 5 3
     HC_RESULT=$?
     set -e
 
+    if [ $HC_RESULT -eq 0 ] && [ "$SKIP_SMOKE" = false ]; then
+        info "执行部署后 smoke 检查..."
+        set +e
+        SMOKE_HOST="$HEALTHCHECK_HOST" bash "$SCRIPT_DIR/smoke_test.sh"
+        SMOKE_RESULT=$?
+        set -e
+        if [ $SMOKE_RESULT -ne 0 ]; then
+            warn "部署后 smoke 检查失败"
+            HC_RESULT=1
+        fi
+    elif [ "$SKIP_SMOKE" = true ]; then
+        info "已指定 --skip-smoke，跳过部署后 smoke 检查"
+    fi
+
     if [ $HC_RESULT -ne 0 ]; then
-        warn "健康检查失败"
+        warn "健康检查或 smoke 检查失败"
 
         if [ -z "$PREV_COMMIT" ] || [ "$PREV_COMMIT" = "$(git rev-parse HEAD)" ]; then
             fail "无法回滚：部署前后 commit 相同或未记录部署前 commit"

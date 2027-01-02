@@ -31,5 +31,9 @@ ALERT_COOLDOWN=30
 # 告警缓存目录
 ALERT_CACHE_DIR="/tmp/icube_monitor_cache"
 
-# Docker 容器名
-CONTAINERS=("icube_db" "icube_redis" "icube_api" "icube_front" "icube_nginx" "icube_cloudflared")
+# Docker 容器名（含业务、异步、微服务与可观测性服务）
+CONTAINERS=(
+    "icube_db" "icube_redis" "icube_api" "icube_front" "icube_nginx" "icube_cloudflared"
+    "icube_fastapi" "icube_celery_worker" "icube_celery_beat"
+    "icube_glitchtip" "icube_glitchtip_db"
+)

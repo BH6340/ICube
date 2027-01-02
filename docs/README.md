@@ -108,6 +108,7 @@ ICube 魔方学习平台项目文档，通过 Docsify 渲染。
 | 日志查看指南 | 本地/GitHub/服务器日志 | [打开](#/guides/日志查看指南) |
 | 错误追踪与告警 | 自建 GlitchTip 方案与接入 | [打开](#/guides/错误追踪与告警) |
 | CI 质量门禁 | 迁移检查、覆盖率门槛、依赖审计与 Dependabot | [打开](#/guides/CI质量门禁) |
+| 部署后验证与监控项 | 部署 smoke、Uptime Kuma 监控项、容器监控补全 | [打开](#/guides/部署后验证与监控项) |
 
 #### 其他
 
@@ -201,6 +202,7 @@ ICube 魔方学习平台项目文档，通过 Docsify 渲染。
 | 日志查看指南 | 本地/GitHub/服务器日志 | [查看](guides/日志查看指南.md) |
 | 错误追踪与告警 | 自建 GlitchTip 方案与接入 | [查看](guides/错误追踪与告警.md) |
 | CI 质量门禁 | 迁移检查、覆盖率门槛、依赖审计与 Dependabot | [查看](guides/CI质量门禁.md) |
+| 部署后验证与监控项 | 部署 smoke、Uptime Kuma 监控项、容器监控补全 | [查看](guides/部署后验证与监控项.md) |
 
 #### 其他
 
