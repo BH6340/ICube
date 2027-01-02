@@ -102,6 +102,7 @@
 - feat(shop): 新增清理商城缓存管理命令 (72115ed)
 - feat: 接入自建 GlitchTip 错误追踪 (507475c)
 - feat(deploy): 增加部署后 Smoke 检查与 Kuma 监控脚本 (73bf3ff)
+- feat: 增加文档漂移检查与每周备份恢复演练 (1dc2181)
 
 
 ## fix - 修复
