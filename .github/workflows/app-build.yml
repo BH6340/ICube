@@ -39,7 +39,7 @@ jobs:
 
       # 拉取代码（fetch-depth:0 确保能获取 tag 注解）
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
